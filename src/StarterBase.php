@@ -37,6 +37,8 @@ use Parisek\TimberKit\Health\Check\PackageAssetsReachable;
 use Parisek\TimberKit\Health\Check\ResizerOutputFormatWritable;
 use Parisek\TimberKit\Health\Check\RestUsersRestricted;
 use Parisek\TimberKit\Health\Check\Utf8mb4Tables;
+use Parisek\TimberKit\Health\Check\AcfKeyRowsPresent;
+use Parisek\TimberKit\Acf\KeyRows;
 use Parisek\TimberKit\Health\Check\WpVersionHidden;
 use Parisek\TimberKit\Health\Check\XmlrpcDisabled;
 use Parisek\TimberKit\Health\CheckRegistry;
@@ -734,6 +736,31 @@ class StarterBase extends Site {
 	protected bool $wpml_skip_empty_translation_job_fields = true;
 
 	/**
+	 * Add missing ACF key rows to a translation when its WPML job completes.
+	 *
+	 * ACF stores a field as two meta rows, `<name>` and `_<name>` (the field
+	 * key). Translations delivered by the Advanced Translation Editor were
+	 * measured carrying the value without its key row: on one site 166 values
+	 * on 2024 to early-2026 jobs. `get_field()` still finds such a value;
+	 * {@see Helpers::formatFields()} does not, so the content disappears once
+	 * a theme reads through the funnel. Saving the original does not repair
+	 * it.
+	 *
+	 * On `wpml_pro_translation_completed`, which WPML fires after it copied
+	 * and saved the job's fields, this adds the key rows the finished
+	 * translation is missing. It reads the post's own field groups, never
+	 * overwrites an existing row, and runs once per job, never on a page
+	 * request. Rows that already exist on older posts are the job of
+	 * `wp timber-kit acf-key-rows --apply`.
+	 *
+	 * Opt-in because it writes postmeta during WPML's job save. No-op without
+	 * WPML or ACF.
+	 *
+	 * @var bool
+	 */
+	protected bool $acf_key_rows_repair_on_translation = false;
+
+	/**
 	 * Keep the theme's gettext text-domain authoritative over WPML String
 	 * Translation. WPML ST registers strings it sees at runtime and compiles
 	 * its own `wp-content/languages/wpml/<domain>-<locale>.mo` for any domain
@@ -1313,6 +1340,7 @@ class StarterBase extends Site {
 		\WP_CLI::add_command( 'timber-kit convert-utf8mb4', \Parisek\TimberKit\Cli\ConvertUtf8mb4Command::class );
 		\WP_CLI::add_command( 'timber-kit updates', \Parisek\TimberKit\Cli\UpdatesCommand::class );
 		\WP_CLI::add_command( 'timber-kit acfml-sync-preferences', \Parisek\TimberKit\Cli\AcfmlSyncPreferencesCommand::class );
+		\WP_CLI::add_command( 'timber-kit acf-key-rows', \Parisek\TimberKit\Cli\AcfKeyRowsCommand::class );
 		\WP_CLI::add_command( 'timber-kit wpml-cleanup-theme-domain', \Parisek\TimberKit\Cli\WpmlCleanupThemeDomainCommand::class );
 		\WP_CLI::add_command( 'timber-kit wpml-block-override-audit', \Parisek\TimberKit\Cli\WpmlBlockOverrideAuditCommand::class );
 		\WP_CLI::add_command( 'timber-kit outage-screen', \Parisek\TimberKit\Cli\OutageScreenCommand::class );
@@ -1573,6 +1601,9 @@ class StarterBase extends Site {
 		}
 		if ( $this->wpml_skip_empty_translation_job_fields ) {
 			add_filter( 'wpml_tm_translation_job_data', array( $this, 'wpml_skip_empty_translation_job_fields' ) );
+		}
+		if ( $this->acf_key_rows_repair_on_translation ) {
+			add_action( 'wpml_pro_translation_completed', array( $this, 'acf_key_rows_repair_on_translation' ) );
 		}
 		if ( $this->wpml_theme_domain_authoritative ) {
 			add_filter( 'option_icl_st_settings', array( $this, 'wpml_exclude_theme_domain_from_st' ) );
@@ -1865,6 +1896,11 @@ class StarterBase extends Site {
 				$this->packageAssetUrl( '/assets/css/gutenberg-resizable-sidebar.css' ),
 				$this->packageAssetUrl( '/assets/js/gutenberg-resizable-sidebar.js' ),
 			);
+		}
+
+		// Only where ACF runs: without it no post has a field to check.
+		if ( function_exists( 'acf_get_field_groups' ) ) {
+			$checks[] = new AcfKeyRowsPresent();
 		}
 
 		// Only while the kit actually removes the SEO plugin's list: that is
@@ -4016,6 +4052,23 @@ class StarterBase extends Site {
 		if ( has_action( 'breeze_clear_all_cache' ) ) {
 			do_action( 'breeze_clear_all_cache' );
 		}
+	}
+
+	/**
+	 * wpml_pro_translation_completed callback: add the key rows the finished
+	 * translation is missing. Gated behind
+	 * `$acf_key_rows_repair_on_translation`.
+	 *
+	 * @param mixed $new_post_id Translated post id, as WPML passes it.
+	 * @param mixed ...$unused   Job fields and job object (unused).
+	 * @return void
+	 */
+	public function acf_key_rows_repair_on_translation( $new_post_id, ...$unused ): void {
+		if ( ! is_numeric( $new_post_id ) || (int) $new_post_id <= 0 ) {
+			return;
+		}
+
+		( new KeyRows() )->repair( (int) $new_post_id );
 	}
 
 	/**
