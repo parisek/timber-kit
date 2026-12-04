@@ -753,12 +753,15 @@ class StarterBase extends Site {
 	 * request. Rows that already exist on older posts are the job of
 	 * `wp timber-kit acf-key-rows --apply`.
 	 *
-	 * Opt-in because it writes postmeta during WPML's job save. No-op without
-	 * WPML or ACF.
+	 * On by default: a named exception to the flag rule, approved by the
+	 * owner (see AGENTS.md). It only adds rows that ACF itself would write on
+	 * a save, never changes one, and the defect it prevents is invisible.
+	 * No-op without WPML or ACF. A project opts out with `false` in its
+	 * `Base`.
 	 *
 	 * @var bool
 	 */
-	protected bool $acf_key_rows_repair_on_translation = false;
+	protected bool $acf_key_rows_repair_on_translation = true;
 
 	/**
 	 * Keep the theme's gettext text-domain authoritative over WPML String

@@ -16,8 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   `formatFields()`, and before `acfml-sync-preferences`, which skips the same values.
 - Site Health check `acf_key_rows_present` (with `$site_health`, only where ACF runs): reports the missing rows per
   post type and field, with sample posts and the command. It inspects up to 500 candidate posts.
-- `$acf_key_rows_repair_on_translation` (default `false`): on `wpml_pro_translation_completed` the kit adds the key
-  rows the finished translation is missing. Once per job, never on a page request.
+- `$acf_key_rows_repair_on_translation` (default `true`): on `wpml_pro_translation_completed` the kit adds the key
+  rows the finished translation is missing. Once per job, never on a page request. On by default as a named
+  exception to the flag rule; opt out with `false` in the project's `Base`.
 
 ## [1.70.1] - 2026-11-20
 

@@ -9,7 +9,7 @@ use Parisek\TimberKit\StarterBase;
 use Tests\Unit\StarterBaseTestCase;
 
 /**
- * Covers the `$acf_key_rows_repair_on_translation` flag (default off): hook
+ * Covers the `$acf_key_rows_repair_on_translation` flag (default on): hook
  * wiring inside registerMiscHooks() and the wpml_pro_translation_completed
  * callback that adds missing ACF key rows to the finished translation.
  *
@@ -45,16 +45,16 @@ class AcfKeyRowsRepairOnTranslationTest extends StarterBaseTestCase {
 		return $actions;
 	}
 
-	public function test_not_wired_by_default(): void {
-		$this->assertArrayNotHasKey( 'wpml_pro_translation_completed', $this->actionsAfterRegister( $this->bareInstance() ) );
-	}
-
-	public function test_wired_when_flag_on(): void {
-		$instance = $this->bareInstance( true );
+	public function test_wired_by_default(): void {
+		$instance = $this->bareInstance();
 
 		$actions = $this->actionsAfterRegister( $instance );
 
 		$this->assertSame( [ $instance, 'acf_key_rows_repair_on_translation' ], $actions['wpml_pro_translation_completed'] );
+	}
+
+	public function test_not_wired_when_project_opts_out(): void {
+		$this->assertArrayNotHasKey( 'wpml_pro_translation_completed', $this->actionsAfterRegister( $this->bareInstance( false ) ) );
 	}
 
 	public function test_callback_repairs_the_translated_post(): void {

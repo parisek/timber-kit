@@ -917,10 +917,11 @@ Two more parts keep the state visible and stop it from coming back:
   candidate posts and reports the count per post type and field, sample post
   ids and the command. `good` says what it found: either no candidate at all,
   or candidates whose name is not a field of that post.
-- **On translation** (`$acf_key_rows_repair_on_translation`, default `false`):
+- **On translation** (`$acf_key_rows_repair_on_translation`, default `true`):
   on `wpml_pro_translation_completed`, which WPML fires after it has copied and
   saved the job's fields, the kit adds the rows the finished translation is
-  missing. Once per job, never on a page request.
+  missing. Once per job, never on a page request. A project opts out with
+  `false` in its `Base`.
 
 ## Command-line
 
@@ -2021,7 +2022,7 @@ When any override is active, an admin notice on WPForms admin screens lists whic
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
 | `$acf_json_keep_on_delete` | bool | `false` | Keep a Local JSON file on disk when its field group, post type or taxonomy is deleted in wp-admin. The database record is still removed; only the unlink is suppressed. Opt-in because it changes what a delete does |
-| `$acf_key_rows_repair_on_translation` | bool | `false` | Add missing ACF key rows to a translation when its WPML job completes. See § ACF key rows |
+| `$acf_key_rows_repair_on_translation` | bool | `true` | Add missing ACF key rows to a translation when its WPML job completes. See § ACF key rows |
 
 > **Why `$acf_json_keep_on_delete` exists.** ACF treats the JSON file as an export of a database record, so `ACF_Local_JSON` unlinks it on every `acf/trash_*` and `acf/delete_*`. This package inverts that relationship: `acf_json_save_paths()` routes those files into the theme, where they are the versioned source and the database copy is the derivative. A delete in the admin therefore destroys the source. What survives depends on where else that definition exists: a committed file comes back from git, and a group whose database record was only trashed gets its file written again when the record is restored, because ACF hooks `acf/untrash_*` to the save path. A group that lives only in its JSON file has no record to restore, so if it was never committed it has neither, and is gone.
 >
