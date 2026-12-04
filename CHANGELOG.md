@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.71.0] - 2026-12-04
+
 ### Added
 
 - `wp timber-kit acf-key-rows` finds ACF values that have no `_<name>` key row and, with `--apply`, adds the rows.
