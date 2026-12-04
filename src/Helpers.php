@@ -613,25 +613,31 @@ class Helpers {
 		}
 
 		if ( isset( $pagination->pages ) && count( $pagination->pages ) ) {
+			// Built in a local list and guarded: PHPStan 2.4 cannot prove that
+			// a foreach over a countable object added an entry.
+			$pages = [];
 			foreach ( $pagination->pages as $page ) {
-				$content['pages'][] = [
+				$pages[] = [
 					'url' => ( isset( $page['link'] ) ) ? $page['link'] : home_url( $_SERVER['REQUEST_URI'] ),
 					'title' => $page['title'],
 					'current' => $page['current'],
 				];
 			}
-			$first = reset( $content['pages'] );
-			$content['first'] = [
-				'url' => $first['url'],
-				'title' => 'First',
-				'disabled' => ( $first['title'] != $pagination->current ) ? false : true,
-			];
-			$last = end( $content['pages'] );
-			$content['last'] = [
-				'url' => $last['url'],
-				'title' => 'Last',
-				'disabled' => ( $last['title'] != $pagination->current ) ? false : true,
-			];
+			if ( array() !== $pages ) {
+				$content['pages'] = $pages;
+				$first            = $pages[0];
+				$content['first'] = [
+					'url' => $first['url'],
+					'title' => 'First',
+					'disabled' => ( $first['title'] != $pagination->current ) ? false : true,
+				];
+				$last            = $pages[ count( $pages ) - 1 ];
+				$content['last'] = [
+					'url' => $last['url'],
+					'title' => 'Last',
+					'disabled' => ( $last['title'] != $pagination->current ) ? false : true,
+				];
+			}
 		}
 
 		if ( isset( $pagination->next ) ) {
