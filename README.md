@@ -727,6 +727,9 @@ wp timber-kit acfml-sync-preferences --apply                  # write the entrie
 wp timber-kit acfml-sync-preferences --apply --post_type=room_type
 ```
 
+A value without its `_<key>` companion is invisible to this command; run
+`wp timber-kit acf-key-rows --apply` first (see § ACF key rows).
+
 Dry-run by default; idempotent (a second run writes nothing); patch-only merge
 (never rebuilds or prunes the dictionary, existing `_<key>` companion entries
 are never overwritten). Keys resolving to **different** preferences across
@@ -876,6 +879,50 @@ Take a database backup before the production run. Every write leaves a post
 revision, so a rollback is a revision restore per post, plus removing the
 update's entry from `timber_kit_updates_applied` if it should run again.
 
+### ACF key rows
+
+ACF stores a field on a post as two meta rows: `<name>` holds the value and
+`_<name>` holds the field key. `get_field( '<name>' )` finds a value without its
+key row, because ACF resolves the name through the field groups that match the
+post. `get_field_objects()`, and so `Helpers::formatFields()`, does not: the key
+is **absent** from the result. A theme that moves from `get_field()` to
+`formatFields()` then loses the content with no error.
+
+Measured on one WPML site: translations delivered by the Advanced Translation
+Editor in 2024 to early 2026 carried their values but not all key rows (166
+values on four post types). Saving the original does not restore them. Saving
+the translation in the WordPress editor does, but WPML discards such edits on
+the next translation round.
+
+```bash
+wp timber-kit acf-key-rows                       # report: rows missing per post type and field
+wp timber-kit acf-key-rows --apply               # add the missing rows
+wp timber-kit acf-key-rows --post_type=faq,review
+```
+
+The command reads field names from the field groups ACF matches to each post,
+so meta of other plugins is never reported and a name only gets the key of a
+field the post really has. It adds missing rows and never changes an existing
+one. A second run finds nothing. Scope: postmeta, top-level fields, current
+site; term, user and options meta and repeater subfields are not covered.
+
+Run it once before a theme switches to `formatFields()`, and before
+`wp timber-kit acfml-sync-preferences`, which skips a value without its key row
+for the same reason.
+
+Two more parts keep the state visible and stop it from coming back:
+
+- **Site Health** (with `$site_health`): the `acf_key_rows_present` check
+  (category `timber-kit`, registered only where ACF runs) inspects up to 500
+  candidate posts and reports the count per post type and field, sample post
+  ids and the command. `good` says what it found: either no candidate at all,
+  or candidates whose name is not a field of that post.
+- **On translation** (`$acf_key_rows_repair_on_translation`, default `true`):
+  on `wpml_pro_translation_completed`, which WPML fires after it has copied and
+  saved the job's fields, the kit adds the rows the finished translation is
+  missing. Once per job, never on a page request. A project opts out with
+  `false` in its `Base`.
+
 ## Command-line
 
 Every command `StarterBase` registers, in one place. A command missing from this
@@ -889,6 +936,7 @@ of these went undocumented for several releases.
 | `wp timber-kit rescale-originals` | Re-runs the upload pipeline from preserved originals, so a raised `$big_image_size_threshold` reaches existing `-scaled` images. Dry-run by default, `--apply` to write. See § Media processing. |
 | `wp timber-kit svg-dimensions` | Derives and stores intrinsic `width`/`height` for SVG attachments that have none. See § SVG dimensions. |
 | `wp timber-kit convert-utf8mb4` | Converts legacy `utf8` tables and columns to `utf8mb4`. |
+| `wp timber-kit acf-key-rows` | Finds ACF values without their `_<name>` key row, which `Helpers::formatFields()` cannot see. Dry-run by default, `--apply` to add the rows. See § ACF key rows. |
 | `wp timber-kit acfml-sync-preferences` | Reconciles WPML translation preferences for programmatically written ACF meta. See § ACFML preference sync. |
 | `wp timber-kit wpml-cleanup-theme-domain` | Purges WPML String Translation rows and compiled files left behind for a text domain that is no longer registered with ST. See § WPML theme-domain cleanup. |
 | `wp timber-kit wpml-block-override-audit` | Lists the published pages `$wpml_block_override_skip_wp_editor` would change. Read-only. See § Auditing pages translated in the WordPress editor. |
@@ -897,7 +945,7 @@ of these went undocumented for several releases.
 | `wp timber-kit clear-image-cache` | Deletes resizer derivatives so they regenerate: all, one `--format`, or selected images by attachment ID or file name. Dry-run by default, `--apply` to delete. See § Clearing the image cache. |
 | `wp timber-kit regenerate-image-cache` | Re-encodes resizer derivatives at their existing paths, so none of them is ever missing. Dry-run by default, `--apply` to write. See § Regenerating the image cache. |
 
-Write flags differ between commands: `migrate-image-cache`, `rescale-originals`, `clear-image-cache` and `regenerate-image-cache` write only with `--apply`; `wpml-block-override-audit` only reads; the others write by default and take `--dry-run`. Check `wp help timber-kit <command>`.
+Write flags differ between commands: `acf-key-rows`, `migrate-image-cache`, `rescale-originals`, `clear-image-cache` and `regenerate-image-cache` write only with `--apply`; `wpml-block-override-audit` only reads; the others write by default and take `--dry-run`. Check `wp help timber-kit <command>`.
 
 ---
 
@@ -1974,6 +2022,7 @@ When any override is active, an admin notice on WPForms admin screens lists whic
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
 | `$acf_json_keep_on_delete` | bool | `false` | Keep a Local JSON file on disk when its field group, post type or taxonomy is deleted in wp-admin. The database record is still removed; only the unlink is suppressed. Opt-in because it changes what a delete does |
+| `$acf_key_rows_repair_on_translation` | bool | `true` | Add missing ACF key rows to a translation when its WPML job completes. See § ACF key rows |
 
 > **Why `$acf_json_keep_on_delete` exists.** ACF treats the JSON file as an export of a database record, so `ACF_Local_JSON` unlinks it on every `acf/trash_*` and `acf/delete_*`. This package inverts that relationship: `acf_json_save_paths()` routes those files into the theme, where they are the versioned source and the database copy is the derivative. A delete in the admin therefore destroys the source. What survives depends on where else that definition exists: a committed file comes back from git, and a group whose database record was only trashed gets its file written again when the record is restored, because ACF hooks `acf/untrash_*` to the save path. A group that lives only in its JSON file has no record to restore, so if it was never committed it has neither, and is gone.
 >

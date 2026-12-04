@@ -209,6 +209,20 @@ New behavior that changes rendered output, admin behavior, or anything a consume
   migration. This is a named exception to the rule above, not a case of the rule
   being skipped.
 
+- **Approved exception:** `$acf_key_rows_repair_on_translation` defaults
+  `true`, not `false`. The owner decided it directly, in a working session on
+  2026-12-04, as a bug fix. Translations delivered by WPML's Advanced
+  Translation Editor were measured carrying values without their `_<name>`
+  key row (166 values on one site), and `Helpers::formatFields()` does not
+  return such a value, so content disappears with no error. Default-off would
+  be safe and useless for the same reason as `$disable_author_archives`:
+  nobody flips a flag for a defect they cannot see. What bounds it: it runs
+  once per finished translation job, never on a page request; it only adds a
+  key row ACF itself writes on a save, taken from the field groups matched to
+  that post; it never changes an existing row; it is a no-op without WPML or
+  ACF. A project opts out with `false` in its `Base`. This is a named
+  exception to the rule above, not a case of the rule being skipped.
+
 - **Approved exception:** `$breeze_skip_server_headers` defaults `true`, not
   `false`. The owner decided it directly, in a working session. Measured on a
   fleet audit: 80 of 86 sibling projects keep security headers in `.htaccess`

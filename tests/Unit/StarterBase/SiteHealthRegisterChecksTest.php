@@ -113,6 +113,24 @@ class SiteHealthRegisterChecksTest extends StarterBaseTestCase {
 		$this->assertArrayNotHasKey( 'timber_kit_health_security_headers_single_on_cache_hit', $tests['direct'] );
 	}
 
+	public function test_acf_key_rows_check_is_registered_when_acf_is_loaded(): void {
+		Functions\when( 'acf_get_field_groups' )->justReturn( [] );
+
+		$tests = $this->createStarterBase()->site_health_register_checks( [ 'direct' => [], 'async' => [] ] );
+
+		$this->assertArrayHasKey( 'timber_kit_health_acf_key_rows_present', $tests['direct'] );
+	}
+
+	// A stub of acf_get_field_groups() from another test outlives it, so "ACF
+	// absent" is only observable in a fresh process.
+	#[PreserveGlobalState( false )]
+	#[RunInSeparateProcess]
+	public function test_acf_key_rows_check_is_not_registered_without_acf(): void {
+		$tests = $this->createStarterBase()->site_health_register_checks( [ 'direct' => [], 'async' => [] ] );
+
+		$this->assertArrayNotHasKey( 'timber_kit_health_acf_key_rows_present', $tests['direct'] );
+	}
+
 	public function test_breadcrumb_check_is_registered_while_the_suppression_is_active(): void {
 		$base = $this->createStarterBase( [
 			'seo_suppress_plugin_breadcrumb' => true,
