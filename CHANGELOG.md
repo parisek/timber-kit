@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- `wp timber-kit acf-key-rows` finds ACF values that have no `_<name>` key row and, with `--apply`, adds the rows.
+  `Helpers::formatFields()` reads through `get_field_objects()`, which skips such a value, while `get_field()` still
+  finds it, so a theme that moves to `formatFields()` loses the content with no error. Measured on one WPML site:
+  166 values on translations delivered by the Advanced Translation Editor. The command takes field names from the
+  field groups ACF matches to each post and never changes an existing row. Run it before switching a theme to
+  `formatFields()`, and before `acfml-sync-preferences`, which skips the same values.
+- Site Health check `acf_key_rows_present` (with `$site_health`, only where ACF runs): reports the missing rows per
+  post type and field, with sample posts and the command. It inspects up to 500 candidate posts.
+- `$acf_key_rows_repair_on_translation` (default `false`): on `wpml_pro_translation_completed` the kit adds the key
+  rows the finished translation is missing. Once per job, never on a page request.
+
 ## [1.70.1] - 2026-11-20
 
 ### Fixed

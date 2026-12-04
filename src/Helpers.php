@@ -841,6 +841,13 @@ class Helpers {
 	 * all, and reads identically to "the data is not there". `get_field()` by
 	 * name still resolves in that situation; prefer it when probing.
 	 *
+	 * `get_field_objects()` also skips a value whose `_<name>` key row is
+	 * missing, while `get_field()` still finds it. Translations delivered by
+	 * WPML's Advanced Translation Editor were measured in that state. Before a
+	 * theme moves from `get_field()` to this method, run
+	 * `wp timber-kit acf-key-rows` (and `--apply`); see
+	 * {@see \Parisek\TimberKit\Acf\KeyRowPlan}.
+	 *
 	 * @param object|int|string|null $post       Post object, term object, numeric post ID,
 	 *                                            options-page string key, or null to use the
 	 *                                            current queried object.
