@@ -15,6 +15,10 @@ namespace Parisek\TimberKit\Health;
  *   certificate chain is trusted by this PHP build. A local install with a
  *   development CA would otherwise fail every loopback check. Core's
  *   `https_local_ssl_verify` filter turns verification back on.
+ * - A URL of the site itself takes the scheme of the home URL
+ *   ({@see self::url()}). WP-CLI has no HTTPS request, so `content_url()` and
+ *   the theme URI come out as `http://` on an https site, and the server
+ *   answers 301 to a check that does not follow redirects.
  * - A check that caches its measurement asks {@see self::useCache()}, so a
  *   fleet probe can ask for a fresh measurement.
  */
@@ -37,6 +41,28 @@ final class Loopback {
 			),
 			$args
 		);
+	}
+
+	/**
+	 * A URL on the site's own host, with the scheme of the home URL.
+	 *
+	 * Another host, or a home URL without a scheme, keeps the URL as is.
+	 */
+	public static function url( string $url ): string {
+		$home        = (string) home_url( '/' );
+		$home_scheme = wp_parse_url( $home, PHP_URL_SCHEME );
+		$home_host   = wp_parse_url( $home, PHP_URL_HOST );
+		$host        = wp_parse_url( $url, PHP_URL_HOST );
+		$scheme      = wp_parse_url( $url, PHP_URL_SCHEME );
+
+		if ( ! is_string( $home_scheme ) || ! is_string( $home_host ) || ! is_string( $host ) || ! is_string( $scheme ) ) {
+			return $url;
+		}
+		if ( strtolower( $host ) !== strtolower( $home_host ) || strtolower( $scheme ) === strtolower( $home_scheme ) ) {
+			return $url;
+		}
+
+		return $home_scheme . substr( $url, strlen( $scheme ) );
 	}
 
 	/**

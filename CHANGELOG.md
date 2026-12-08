@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `wp timber-kit health`: `package_assets_reachable` reported "could not verify, HTTP 301" on an https site. WP-CLI has
+  no HTTPS request, so `content_url()` and the theme URI come out as `http://`, and the check does not follow the
+  redirect to https. `Health\Loopback::url()` now gives a URL on the site's own host the scheme of the home URL.
+  Seen on proficio.de after the 1.73.0 deploy; wp-admin was not affected.
+
 ## [1.73.0] - 2026-12-08
 
 ### Changed
