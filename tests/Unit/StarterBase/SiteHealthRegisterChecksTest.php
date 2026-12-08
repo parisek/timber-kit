@@ -57,6 +57,8 @@ class SiteHealthRegisterChecksTest extends StarterBaseTestCase {
 		Functions\when( 'wp_normalize_path' )->returnArg();
 		Functions\when( 'content_url' )->alias( fn ( string $path = '' ): string => 'https://example.test/wp-content' . $path );
 		Functions\when( 'get_template_directory_uri' )->justReturn( 'https://example.test/wp-content/themes/test' );
+		Functions\when( 'home_url' )->justReturn( 'https://example.test/' );
+		Functions\when( 'wp_parse_url' )->alias( 'parse_url' );
 		Functions\when( 'is_wp_error' )->justReturn( false );
 		Functions\when( 'wp_remote_retrieve_response_code' )->justReturn( 200 );
 

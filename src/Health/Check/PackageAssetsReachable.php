@@ -75,7 +75,7 @@ final class PackageAssetsReachable implements HealthCheck {
 		$unverified = array();
 
 		foreach ( $this->urls as $url ) {
-			$probe = $this->probe( $url );
+			$probe = $this->probe( Loopback::url( $url ) );
 
 			if ( isset( $probe['blocked'] ) ) {
 				$blocked[] = $probe['blocked'];

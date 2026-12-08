@@ -26,6 +26,8 @@ class PackageAssetsReachableTest extends HealthTestCase {
 		parent::setUp();
 		$this->requests = [];
 		Functions\when( '__' )->returnArg();
+		Functions\when( 'home_url' )->justReturn( 'https://example.com/' );
+		Functions\when( 'wp_parse_url' )->alias( 'parse_url' );
 		Functions\when( 'is_wp_error' )->alias( fn ( $thing ): bool => 'wp-error' === $thing );
 		Functions\when( 'wp_remote_retrieve_response_code' )->alias(
 			fn ( $response ) => is_array( $response ) ? $response['response']['code'] : ''
@@ -336,5 +338,14 @@ class PackageAssetsReachableTest extends HealthTestCase {
 		$this->assertStringContainsString( self::URL . ' answered HTTP 404', $result->summary() );
 		$this->assertStringContainsString( 'Could not verify that ' . self::JS_URL, $result->summary() );
 		$this->assertStringContainsString( 'RewriteRule', $result->actions() );
+	}
+
+	public function test_an_http_url_on_an_https_site_is_probed_over_https(): void {
+		$this->stubResponses( [ 200 ] );
+
+		$result = ( new PackageAssetsReachable( str_replace( 'https://', 'http://', self::URL ) ) )->run();
+
+		$this->assertSame( 'good', $result->status() );
+		$this->assertSame( self::URL, $this->requests[0]['url'] );
 	}
 }
