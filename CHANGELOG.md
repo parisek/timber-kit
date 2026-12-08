@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- `$wpforms_attachment_size_guard` (default `false`) and `WPForms\AttachmentSizeGuard`. A WPForms notification
+  with uploaded files attached can exceed the mail server's size limit; the server then rejects the whole message
+  and no recipient gets the entry. Measured on three client sites outside this kit: 32 rejected notifications
+  (`552 message file too big`) between August and December 2026. With the flag on, the kit removes the attachments
+  when they exceed 20 MB together and appends a link to the entry in wp-admin, where the files stay available.
+  `timber_kit_wpforms_attachment_max_bytes` changes the limit (`0` turns it off) and
+  `timber_kit_wpforms_attachment_notice` replaces the text. An email with no entry ID keeps its attachments.
+
 ## [1.71.0] - 2026-12-04
 
 ### Added

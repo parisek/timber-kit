@@ -240,6 +240,10 @@ A setting key `turnstile-site-key` is overridden by a constant `WPFORMS_TURNSTIL
 
 On a local install (`wp_get_environment_type() === 'local'`) the bridge reads the CAPTCHA provider as `none`, because a CAPTCHA key is bound to the production domain. `StarterBase::$wpforms_local_captcha_off` (default `true`) controls it, and a non-empty `WPFORMS_CAPTCHA_PROVIDER` always wins. Details: [WPForms Config Bridge](#wpforms-config-bridge).
 
+### WPForms\AttachmentSizeGuard
+
+Sends a WPForms notification without its attachments when the uploaded files together exceed 20 MB, and appends a link to the entry in wp-admin, where the files stay available. A message over the mail server's limit is otherwise rejected whole, so no recipient gets the entry. Off by default; `StarterBase::$wpforms_attachment_size_guard` turns it on. Details: [WPForms attachment size guard](#wpforms-attachment-size-guard).
+
 ### BlockRenderer
 
 Render callback for ACF Gutenberg blocks defined via `block.json`. Migrated from per-theme `functions.php` so projects derived from `portadesign/wordpress-base` carry one versioned source of truth instead of duplicating ~140 lines per theme.
@@ -2016,6 +2020,25 @@ protected bool $wpforms_local_captcha_off = false;
 ```
 
 When any override is active, an admin notice on WPForms admin screens lists which setting keys are read from `wp-config.php` or from the local-install default (shown as `WP_ENVIRONMENT_TYPE=local`), so values saved through the WP admin do not silently disappear at runtime without explanation.
+
+### WPForms attachment size guard
+
+WPForms Pro can attach uploaded files to a notification ("Enable File Upload Attachments"). A form that allows several large files can build a message bigger than the mail server accepts: SendGrid takes 30 MB per message, base64 adds a third, and many SMTP servers take less. The server then rejects the whole message, and neither the office nor the visitor gets the entry.
+
+Turn the guard on in the theme's `Base`:
+
+```php
+protected bool $wpforms_attachment_size_guard = true;
+```
+
+On `wpforms_emails_send_email_data` (priority 99, after WPForms adds the files at 20), `WPForms\AttachmentSizeGuard` sums the raw size of the attachments. Above the limit it removes all of them and appends a plain-text notice with the entry's wp-admin URL. The notice is Czech when `determine_locale()` starts with `cs`, English otherwise. An email with no entry ID (entry storage disabled) keeps its attachments, because nobody could open the files in wp-admin.
+
+| Filter | Default | Purpose |
+|---|---|---|
+| `timber_kit_wpforms_attachment_max_bytes` | `20 * 1024 * 1024` | Raw size limit for all attachments together. `0` turns the guard off. Receives the WPForms `Notifications` object. |
+| `timber_kit_wpforms_attachment_notice` | Czech or English text | Replaces the notice. Receives the total bytes, the entry URL and the `Notifications` object. |
+
+What it does not do: the files stay in `wp-content/uploads/wpforms/`, where a direct URL is public, and a `{all_fields}` table in the message still lists those URLs.
 
 ### ACF
 

@@ -1124,6 +1124,23 @@ class StarterBase extends Site {
 	 */
 	protected bool $wpforms_local_captcha_off = true;
 
+	/**
+	 * Send a WPForms notification without attachments when they are too large.
+	 *
+	 * A notification with "Enable File Upload Attachments" can grow past the
+	 * mail server's size limit. The server then rejects the whole message and
+	 * no recipient gets the entry. With the flag on,
+	 * `WPForms\AttachmentSizeGuard` removes the attachments when they exceed
+	 * 20 MB together and adds a link to the entry in wp-admin, where the files
+	 * stay available. `timber_kit_wpforms_attachment_max_bytes` changes the
+	 * limit.
+	 *
+	 * Off by default: it changes the email a recipient gets.
+	 *
+	 * @var bool
+	 */
+	protected bool $wpforms_attachment_size_guard = false;
+
 	/** @var bool Surface a Site Health warning when the live response carries a managed security header more than once — the signature of a second, server-level source (Apache .htaccess mod_headers, nginx add_header, a security plugin) emitting the same headers $security_headers already sends. Only registered when $security_headers is on. */
 	protected bool $warn_duplicate_security_headers = true;
 
@@ -1274,6 +1291,7 @@ class StarterBase extends Site {
 
 		$this->setup_dev_media_proxy();
 		$this->setup_wpforms_config_bridge();
+		$this->setup_wpforms_attachment_size_guard();
 		$this->setup_breeze_warmup_sitemap();
 		$this->setup_breeze_server_headers();
 		$this->registerCliCommands();
@@ -1983,6 +2001,23 @@ class StarterBase extends Site {
 		}
 
 		WPFormsConfigBridge::register( $this->wpforms_local_captcha_off );
+	}
+
+	/**
+	 * Activate the WPForms attachment size guard when WPForms is loaded and
+	 * `$wpforms_attachment_size_guard` is on.
+	 *
+	 * @return void
+	 */
+	protected function setup_wpforms_attachment_size_guard(): void {
+		if ( ! $this->wpforms_attachment_size_guard ) {
+			return;
+		}
+		if ( ! defined( 'WPFORMS_VERSION' ) && ! function_exists( 'wpforms' ) ) {
+			return;
+		}
+
+		WPForms\AttachmentSizeGuard::register();
 	}
 
 	/**
