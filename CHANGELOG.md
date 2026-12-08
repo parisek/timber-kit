@@ -22,6 +22,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- `wpforms_spam_by_reason` board check (#278), with `$site_health` and WPForms: per form, the entries of the last
+  30 days (`timber_kit_wpforms_spam_days`), how many are spam and the count per WPForms spam reason. Information only
+  (always `good`) until fleet data sets thresholds. Reads counts and reasons, never field values or `post_data_raw`.
 - WP Mail SMTP delivery checks (#279), with `$site_health` and WP Mail SMTP active, category `mail`:
   `wp_mail_smtp_failing_now` is `critical` when the last send on a connection failed (WP Mail SMTP's own failure
   record), `wp_mail_smtp_recent_failures` is `recommended` from one sending error in its debug events in the last

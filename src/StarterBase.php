@@ -47,6 +47,7 @@ use Parisek\TimberKit\Health\HealthCheck;
 use Parisek\TimberKit\Health\Loopback;
 use Parisek\TimberKit\Health\SiteHealthAdapter;
 use Parisek\TimberKit\WPForms\Health\NotificationCheck;
+use Parisek\TimberKit\WPForms\Health\SpamCheck;
 use Parisek\TimberKit\WPMailSMTP\Health\DeliveryCheck;
 use Parisek\TimberKit\Seo\BreadcrumbSchema;
 use Parisek\TimberKit\Seo\Canonical;
@@ -1994,6 +1995,7 @@ class StarterBase extends Site {
 			$checks[] = new NotificationCheck( NotificationCheck::SENDER_DOMAIN );
 			$checks[] = new NotificationCheck( NotificationCheck::REPLY_TO );
 			$checks[] = new NotificationCheck( NotificationCheck::SHARED_RECIPIENTS );
+			$checks[] = new SpamCheck();
 			if ( ! $this->wpforms_attachment_size_guard ) {
 				$checks[] = new NotificationCheck( NotificationCheck::ATTACHMENT_SIZE );
 			}

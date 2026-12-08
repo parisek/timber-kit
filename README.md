@@ -2117,6 +2117,18 @@ protected function health_checks( array $checks ): array {
 }
 ```
 
+#### Spam per form and reason
+
+`wpforms_spam_by_reason` (needs WPForms Pro with entry storage) lists, per form, the entries of the last 30 days, how many are spam, and which protection caught them. The reason is WPForms' own entry meta of type `spam`: `Honeypot V2`, `Akismet`, `Country Filter`, `Keyword Filter`, `Direct POST request`, or the captcha provider. A spam entry without a reason counts as `no reason`; trashed entries do not count.
+
+```
+Last 30 days: Kontakt (#125): 3 of 4 entries spam (Honeypot V2 2, no reason 1).
+```
+
+- Always `good` for now. It is information for the fleet probe: a protection that starts eating real enquiries shows as a jump. Thresholds come once the fleet data shows what is normal.
+- Counts and reasons only. It never reads field values or `post_data_raw`, because spam entries hold personal data.
+- `timber_kit_wpforms_spam_days` changes the window.
+
 ### WP Mail SMTP delivery checks
 
 With `$site_health` and [WP Mail SMTP](https://wordpress.org/plugins/wp-mail-smtp/) active, two checks in category `mail` say whether the site's mail goes out. Both read what the free plugin already stores; they send nothing.

@@ -142,6 +142,7 @@ class SiteHealthRegisterChecksTest extends StarterBaseTestCase {
 		'timber_kit_health_wpforms_notification_sender_domain',
 		'timber_kit_health_wpforms_notification_reply_to',
 		'timber_kit_health_wpforms_notification_shared_recipients',
+		'timber_kit_health_wpforms_spam_by_reason',
 	];
 
 	#[PreserveGlobalState( false )]
