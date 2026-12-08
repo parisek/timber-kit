@@ -49,9 +49,13 @@ jobs:
     # skips its AVIF cases there. This job installs one and makes a skip fail.
     name: AVIF encoder
     runs-on: ubuntu-24.04
+    # The job takes about a minute. apt-get hung three times on 2026-12-08
+    # (27 min and more); fail fast instead, so a rerun can start.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install an AVIF-capable ImageMagick
+        timeout-minutes: 5
         run: sudo apt-get update && sudo apt-get install -y libmagickwand-dev libheif-dev libheif-plugin-aomenc libheif-plugin-dav1d
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
