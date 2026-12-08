@@ -15,6 +15,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   when they exceed 20 MB together and appends a link to the entry in wp-admin, where the files stay available.
   `timber_kit_wpforms_attachment_max_bytes` changes the limit (`0` turns it off) and
   `timber_kit_wpforms_attachment_notice` replaces the text. An email with no entry ID keeps its attachments.
+- Site Health checks for WPForms notifications (with `$site_health`, only where WPForms runs), one per rule:
+  `wpforms_notification_sender_domain`, `wpforms_notification_reply_to`, `wpforms_notification_shared_recipients`,
+  and `wpforms_attachment_size` (only while `$wpforms_attachment_size_guard` is off). A fleet scan found 17 forms on
+  11 sites sending as another company's noreply address, inherited from a starter form; on three of them the
+  office's replies to a lead went to that address. `timber_kit_wpforms_allowed_sender_domains` allows a domain used
+  on purpose, and a project drops a single rule in `Base::health_checks()`. Reads only. Closes #277.
 
 ## [1.71.0] - 2026-12-04
 

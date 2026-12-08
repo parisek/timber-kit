@@ -131,6 +131,49 @@ class SiteHealthRegisterChecksTest extends StarterBaseTestCase {
 		$this->assertArrayNotHasKey( 'timber_kit_health_acf_key_rows_present', $tests['direct'] );
 	}
 
+	private const WPFORMS_NOTIFICATION_IDS = [
+		'timber_kit_health_wpforms_notification_sender_domain',
+		'timber_kit_health_wpforms_notification_reply_to',
+		'timber_kit_health_wpforms_notification_shared_recipients',
+	];
+
+	#[PreserveGlobalState( false )]
+	#[RunInSeparateProcess]
+	public function test_wpforms_checks_are_registered_when_wpforms_is_loaded(): void {
+		define( 'WPFORMS_VERSION', '1.0.0' );
+
+		$tests = $this->createStarterBase()->site_health_register_checks( [ 'direct' => [], 'async' => [] ] );
+
+		foreach ( self::WPFORMS_NOTIFICATION_IDS as $id ) {
+			$this->assertArrayHasKey( $id, $tests['direct'] );
+		}
+		$this->assertArrayHasKey( 'timber_kit_health_wpforms_attachment_size', $tests['direct'] );
+	}
+
+	// With the guard on, an oversized message cannot happen; the row would only nag.
+	#[PreserveGlobalState( false )]
+	#[RunInSeparateProcess]
+	public function test_wpforms_attachment_check_is_not_registered_while_the_guard_is_on(): void {
+		define( 'WPFORMS_VERSION', '1.0.0' );
+
+		$tests = $this->createStarterBase( [ 'wpforms_attachment_size_guard' => true ] )
+			->site_health_register_checks( [ 'direct' => [], 'async' => [] ] );
+
+		$this->assertArrayNotHasKey( 'timber_kit_health_wpforms_attachment_size', $tests['direct'] );
+		$this->assertArrayHasKey( 'timber_kit_health_wpforms_notification_reply_to', $tests['direct'] );
+	}
+
+	#[PreserveGlobalState( false )]
+	#[RunInSeparateProcess]
+	public function test_wpforms_checks_are_not_registered_without_wpforms(): void {
+		$tests = $this->createStarterBase()->site_health_register_checks( [ 'direct' => [], 'async' => [] ] );
+
+		foreach ( self::WPFORMS_NOTIFICATION_IDS as $id ) {
+			$this->assertArrayNotHasKey( $id, $tests['direct'] );
+		}
+		$this->assertArrayNotHasKey( 'timber_kit_health_wpforms_attachment_size', $tests['direct'] );
+	}
+
 	public function test_breadcrumb_check_is_registered_while_the_suppression_is_active(): void {
 		$base = $this->createStarterBase( [
 			'seo_suppress_plugin_breadcrumb' => true,

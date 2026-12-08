@@ -44,6 +44,7 @@ use Parisek\TimberKit\Health\Check\XmlrpcDisabled;
 use Parisek\TimberKit\Health\CheckRegistry;
 use Parisek\TimberKit\Health\HealthCheck;
 use Parisek\TimberKit\Health\SiteHealthAdapter;
+use Parisek\TimberKit\WPForms\Health\NotificationCheck;
 use Parisek\TimberKit\Seo\BreadcrumbSchema;
 use Parisek\TimberKit\Seo\Canonical;
 use Parisek\TimberKit\Seo\NotFoundTitle;
@@ -1917,6 +1918,18 @@ class StarterBase extends Site {
 				$this->packageAssetUrl( '/assets/css/gutenberg-resizable-sidebar.css' ),
 				$this->packageAssetUrl( '/assets/js/gutenberg-resizable-sidebar.js' ),
 			);
+		}
+
+		// Only where WPForms runs. One check per rule, so a project where a
+		// finding is intended drops exactly that id in health_checks(). The
+		// attachment check is moot while the guard strips oversized files.
+		if ( defined( 'WPFORMS_VERSION' ) || function_exists( 'wpforms' ) ) {
+			$checks[] = new NotificationCheck( NotificationCheck::SENDER_DOMAIN );
+			$checks[] = new NotificationCheck( NotificationCheck::REPLY_TO );
+			$checks[] = new NotificationCheck( NotificationCheck::SHARED_RECIPIENTS );
+			if ( ! $this->wpforms_attachment_size_guard ) {
+				$checks[] = new NotificationCheck( NotificationCheck::ATTACHMENT_SIZE );
+			}
 		}
 
 		// Only where ACF runs: without it no post has a field to check.
