@@ -2119,7 +2119,7 @@ protected function health_checks( array $checks ): array {
 
 #### Spam per form and reason
 
-`wpforms_spam_by_reason` (needs WPForms Pro with entry storage) lists, per form, the entries of the last 30 days, how many are spam, and which protection caught them. The reason is WPForms' own entry meta of type `spam`: `Honeypot V2`, `Akismet`, `Country Filter`, `Keyword Filter`, `Direct POST request`, or the captcha provider. A spam entry without a reason counts as `no reason`; trashed entries do not count.
+`wpforms_spam_by_reason` (needs WPForms Pro with entry storage) lists, per form, the entries of the last 30 days, how many are spam, and which protection caught them. The reason is WPForms' own entry meta of type `spam`: `Honeypot V2`, `Akismet`, `Country Filter`, `Keyword Filter`, `Direct POST request`, or the captcha provider. A spam entry without a reason counts as `no reason`; trashed entries do not count. An entry an administrator marks as spam by hand carries that administrator's display name as its reason (WPForms stores it so), so the name shows in the list.
 
 ```
 Last 30 days: Kontakt (#125): 3 of 4 entries spam (Honeypot V2 2, no reason 1).
