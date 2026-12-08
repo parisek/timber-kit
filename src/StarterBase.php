@@ -47,6 +47,7 @@ use Parisek\TimberKit\Health\HealthCheck;
 use Parisek\TimberKit\Health\Loopback;
 use Parisek\TimberKit\Health\SiteHealthAdapter;
 use Parisek\TimberKit\WPForms\Health\NotificationCheck;
+use Parisek\TimberKit\WPMailSMTP\Health\DeliveryCheck;
 use Parisek\TimberKit\Seo\BreadcrumbSchema;
 use Parisek\TimberKit\Seo\Canonical;
 use Parisek\TimberKit\Seo\NotFoundTitle;
@@ -1999,6 +2000,13 @@ class StarterBase extends Site {
 		}
 
 		// Only where ACF runs: without it no post has a field to check.
+		// Only where WP Mail SMTP sends the mail. Its failure record and error
+		// log are the one place a lost notification shows; nobody reads them.
+		if ( function_exists( 'wp_mail_smtp' ) ) {
+			$checks[] = new DeliveryCheck( DeliveryCheck::FAILING_NOW );
+			$checks[] = new DeliveryCheck( DeliveryCheck::RECENT_FAILURES );
+		}
+
 		if ( function_exists( 'acf_get_field_groups' ) ) {
 			$checks[] = new AcfKeyRowsPresent();
 		}
