@@ -90,7 +90,7 @@ class RegisterPerformanceHooksTest extends StarterBaseTestCase {
 
 		$this->invokeRegisterPerformanceHooks( $instance );
 
-		$this->assertContains( 'site_status_tests', $filters );
+		$this->assertNotContains( 'site_status_tests', $filters );
 		$this->assertContains( 'debug_information', $filters );
 	}
 
@@ -323,20 +323,9 @@ class RegisterPerformanceHooksTest extends StarterBaseTestCase {
 		$this->assertContains( 'timber_kit_resizer_source_path_in_cache_key', $filters );
 	}
 
-	public function test_site_health_register_resizer_formats_test_adds_direct_entry(): void {
-		$instance = $this->bareInstance();
-		Functions\when( '__' )->returnArg( 1 );
-
-		$tests = $instance->site_health_register_resizer_formats_test( [] );
-
-		$this->assertArrayHasKey( 'timber_kit_resizer_formats', $tests['direct'] );
-		$this->assertSame(
-			[ $instance, 'site_health_test_resizer_formats' ],
-			$tests['direct']['timber_kit_resizer_formats']['test']
-		);
-	}
-
-	public function test_site_health_filter_registered_by_default(): void {
+	public function test_site_health_tests_run_through_the_registry_not_a_filter_here(): void {
+		// The speculation and resizer tests are registry checks now
+		// (standalone_health_checks()); registerSiteHealthHooks() adds the filter.
 		$filters = [];
 		Functions\when( 'add_filter' )->alias( function ( $hook, ...$rest ) use ( &$filters ) {
 			$filters[] = $hook;
@@ -346,7 +335,7 @@ class RegisterPerformanceHooksTest extends StarterBaseTestCase {
 
 		$this->invokeRegisterPerformanceHooks( $instance );
 
-		$this->assertContains( 'site_status_tests', $filters );
+		$this->assertNotContains( 'site_status_tests', $filters );
 	}
 
 	public function test_configure_speculation_rules_returns_mode_and_eagerness_for_anonymous(): void {
@@ -431,21 +420,6 @@ class RegisterPerformanceHooksTest extends StarterBaseTestCase {
 		$passed = [ 'mode' => 'prefetch', 'eagerness' => 'conservative' ];
 		$this->assertSame( $passed, $instance->configure_speculation_rules( $passed ) );
 		$this->assertNull( $instance->configure_speculation_rules( 'not-an-array' ) );
-	}
-
-	public function test_site_health_register_speculation_rules_test_adds_direct_entry(): void {
-		$instance = $this->bareInstance();
-
-		Functions\when( '__' )->returnArg( 1 );
-
-		$tests = $instance->site_health_register_speculation_rules_test( [] );
-
-		$this->assertArrayHasKey( 'direct', $tests );
-		$this->assertArrayHasKey( 'timber_kit_speculation_rules_redundant', $tests['direct'] );
-		$this->assertSame(
-			[ $instance, 'site_health_test_speculation_rules' ],
-			$tests['direct']['timber_kit_speculation_rules_redundant']['test']
-		);
 	}
 
 	public function test_site_health_test_speculation_rules_returns_good_when_plugin_inactive(): void {

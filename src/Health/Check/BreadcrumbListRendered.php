@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Parisek\TimberKit\Health\Check;
 
 use Parisek\TimberKit\Health\HealthCheck;
+use Parisek\TimberKit\Health\Loopback;
 use Parisek\TimberKit\Health\Result;
 
 /**
@@ -77,10 +78,7 @@ final class BreadcrumbListRendered implements HealthCheck {
 
 		$response = wp_remote_get(
 			$url,
-			array(
-				'timeout'     => 5,
-				'redirection' => 0,
-			)
+			Loopback::args( array( 'redirection' => 0 ) )
 		);
 
 		if ( is_wp_error( $response ) ) {

@@ -49,4 +49,18 @@ class RestUsersRestrictedTest extends HealthTestCase {
 
 		$this->assertSame( 'recommended', ( new RestUsersRestricted() )->run()->status() );
 	}
+
+	public function test_loopback_uses_the_shared_request_arguments(): void {
+		$sent = null;
+		Functions\when( 'wp_remote_get' )->alias( function ( string $url, array $args ) use ( &$sent ): array {
+			$sent = $args;
+			return [ 'response' => [ 'code' => 401 ] ];
+		} );
+		Functions\when( 'is_wp_error' )->justReturn( false );
+		Functions\when( 'wp_remote_retrieve_response_code' )->justReturn( 401 );
+
+		( new RestUsersRestricted() )->run();
+
+		$this->assertSame( [ 'timeout' => 5, 'sslverify' => false ], $sent );
+	}
 }

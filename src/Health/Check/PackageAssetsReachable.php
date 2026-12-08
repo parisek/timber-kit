@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Parisek\TimberKit\Health\Check;
 
 use Parisek\TimberKit\Health\HealthCheck;
+use Parisek\TimberKit\Health\Loopback;
 use Parisek\TimberKit\Health\Result;
 
 /**
@@ -104,10 +105,7 @@ final class PackageAssetsReachable implements HealthCheck {
 	private function probe( string $url ): array {
 		// No redirects: a redirect to a login page or a soft-404 handler would
 		// end in HTTP 200 on an HTML document and read as a healthy file.
-		$args     = array(
-			'timeout'     => 5,
-			'redirection' => 0,
-		);
+		$args     = Loopback::args( array( 'redirection' => 0 ) );
 		$response = wp_remote_head( $url, $args );
 
 		if ( is_wp_error( $response ) ) {

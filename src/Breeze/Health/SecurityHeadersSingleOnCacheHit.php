@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Parisek\TimberKit\Breeze\Health;
 
 use Parisek\TimberKit\Health\HealthCheck;
+use Parisek\TimberKit\Health\Loopback;
 use Parisek\TimberKit\Health\Result;
 
 /**
@@ -64,10 +65,7 @@ final class SecurityHeadersSingleOnCacheHit implements HealthCheck {
 
 	public function run(): Result {
 		$home = home_url( '/' );
-		$args = array(
-			'timeout'     => 5,
-			'redirection' => 0,
-		);
+		$args = Loopback::args( array( 'redirection' => 0 ) );
 
 		$probe = $home . ( str_contains( $home, '?' ) ? '&' : '?' ) . self::PROBE_ARG . '=' . bin2hex( random_bytes( 8 ) );
 
