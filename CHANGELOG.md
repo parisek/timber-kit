@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.72.0] - 2026-12-08
+
 ### Added
 
 - `$wpforms_attachment_size_guard` (default `false`) and `WPForms\AttachmentSizeGuard`. A WPForms notification
