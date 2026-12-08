@@ -137,7 +137,8 @@ final class AttachmentSizeGuard {
 	}
 
 	/**
-	 * The notice in Czech on a Czech site, in English elsewhere.
+	 * The notice in Czech on a Czech site, in German on a German one, in
+	 * English elsewhere.
 	 *
 	 * HTML templates get a bold lead and a short link; the plain-text template
 	 * gets the full URL, because it would show tags as text.
@@ -148,14 +149,22 @@ final class AttachmentSizeGuard {
 	 * @return string
 	 */
 	private static function default_notice( int $total, string $url, bool $html ): string {
-		$mb = (int) ceil( $total / ( 1024 * 1024 ) );
-		$cs = str_starts_with( (string) determine_locale(), 'cs' );
+		$locale = (string) determine_locale();
+		$mb     = (int) ceil( $total / ( 1024 * 1024 ) );
 
-		$lead = $cs ? 'Přílohy nejsou v e-mailu.' : 'The attachments are not in this email.';
-		$body = $cs
-			? sprintf( 'Soubory (%d MB) jsou pro e-mail příliš velké. Najdete je u záznamu v administraci webu', $mb )
-			: sprintf( 'The files (%d MB) are too large for email. They are available with the entry in the site admin', $mb );
-		$link = $cs ? 'Otevřít záznam' : 'Open the entry';
+		if ( str_starts_with( $locale, 'cs' ) ) {
+			$lead = 'Přílohy nejsou v e-mailu.';
+			$body = sprintf( 'Soubory (%d MB) jsou pro e-mail příliš velké. Najdete je u záznamu v administraci webu', $mb );
+			$link = 'Otevřít záznam';
+		} elseif ( str_starts_with( $locale, 'de' ) ) {
+			$lead = 'Die Anhänge sind nicht in dieser E-Mail.';
+			$body = sprintf( 'Die Dateien (%d MB) sind für eine E-Mail zu groß. Sie finden sie beim Eintrag in der Website-Verwaltung', $mb );
+			$link = 'Eintrag öffnen';
+		} else {
+			$lead = 'The attachments are not in this email.';
+			$body = sprintf( 'The files (%d MB) are too large for email. They are available with the entry in the site admin', $mb );
+			$link = 'Open the entry';
+		}
 
 		if ( ! $html ) {
 			return sprintf( '%s %s: %s', $lead, $body, $url );

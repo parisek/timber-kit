@@ -161,6 +161,16 @@ class AttachmentSizeGuardTest extends TestCase {
 		$this->assertStringContainsString( 'administraci webu', $result['message'] );
 	}
 
+	public function test_the_notice_is_german_on_a_german_site(): void {
+		Functions\when( 'determine_locale' )->justReturn( 'de_DE_formal' );
+		$this->limit( 10 );
+
+		$result = AttachmentSizeGuard::filter_email_data( $this->data( array( $this->file_of( 11 ) ) ), $this->email( 42, 'classic' ) );
+
+		$this->assertStringContainsString( '<strong>Die Anhänge sind nicht in dieser E-Mail.</strong>', $result['message'] );
+		$this->assertStringContainsString( '>Eintrag öffnen</a>', $result['message'] );
+	}
+
 	public function test_the_notice_text_can_be_replaced(): void {
 		$this->limit( 10 );
 		Filters\expectApplied( 'timber_kit_wpforms_attachment_notice' )->andReturn( 'Custom notice' );

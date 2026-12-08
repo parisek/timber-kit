@@ -12,7 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   with uploaded files attached can exceed the mail server's size limit; the server then rejects the whole message
   and no recipient gets the entry. Measured on three client sites outside this kit: 32 rejected notifications
   (`552 message file too big`) between August and December 2026. With the flag on, the kit removes the attachments
-  when they exceed 20 MB together and puts a notice with a link to the entry in wp-admin at the top of the message, where the files stay available.
+  when they exceed 20 MB together and puts a notice with a link to the entry in wp-admin at the top of the message, where the files stay available
+  (Czech, German or English by the site locale). Tested end to end on proficio.de's SendGrid: 27 MB of uploads
+  passed without attachments, and the same send without the guard was rejected (`max content-length exceeded`).
   `timber_kit_wpforms_attachment_max_bytes` changes the limit (`0` turns it off) and
   `timber_kit_wpforms_attachment_notice` replaces the text. An email with no entry ID keeps its attachments.
 - Site Health checks for WPForms notifications (with `$site_health`, only where WPForms runs), one per rule:

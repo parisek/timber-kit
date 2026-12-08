@@ -2033,12 +2033,12 @@ Turn the guard on in the theme's `Base`:
 protected bool $wpforms_attachment_size_guard = true;
 ```
 
-On `wpforms_emails_send_email_data` (priority 99, after WPForms adds the files at 20), `WPForms\AttachmentSizeGuard` sums the raw size of the attachments. Above the limit it removes all of them and puts a notice at the top of the message: in an HTML template a bold lead and a short link ("Open the entry"), in the plain-text template the full wp-admin URL. The notice is Czech when `determine_locale()` starts with `cs`, English otherwise. An email with no entry ID (entry storage disabled) keeps its attachments, because nobody could open the files in wp-admin.
+On `wpforms_emails_send_email_data` (priority 99, after WPForms adds the files at 20), `WPForms\AttachmentSizeGuard` sums the raw size of the attachments. Above the limit it removes all of them and puts a notice at the top of the message: in an HTML template a bold lead and a short link ("Open the entry"), in the plain-text template the full wp-admin URL. The notice is Czech when `determine_locale()` starts with `cs`, German when it starts with `de`, English otherwise. An email with no entry ID (entry storage disabled) keeps its attachments, because nobody could open the files in wp-admin.
 
 | Filter | Default | Purpose |
 |---|---|---|
 | `timber_kit_wpforms_attachment_max_bytes` | `20 * 1024 * 1024` | Raw size limit for all attachments together. `0` turns the guard off. Receives the WPForms `Notifications` object. |
-| `timber_kit_wpforms_attachment_notice` | Czech or English text | Replaces the notice. Receives the total bytes, the entry URL, the `Notifications` object and whether the template renders HTML; when it does, return safe HTML (escape every value you add). |
+| `timber_kit_wpforms_attachment_notice` | Czech, German or English text | Replaces the notice. Receives the total bytes, the entry URL, the `Notifications` object and whether the template renders HTML; when it does, return safe HTML (escape every value you add). |
 
 What it does not do: the files stay in `wp-content/uploads/wpforms/`, where a direct URL is public, and a `{all_fields}` table in the message still lists those URLs.
 
