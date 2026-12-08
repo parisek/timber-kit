@@ -240,6 +240,12 @@ A setting key `turnstile-site-key` is overridden by a constant `WPFORMS_TURNSTIL
 
 On a local install (`wp_get_environment_type() === 'local'`) the bridge reads the CAPTCHA provider as `none`, because a CAPTCHA key is bound to the production domain. `StarterBase::$wpforms_local_captcha_off` (default `true`) controls it, and a non-empty `WPFORMS_CAPTCHA_PROVIDER` always wins. Details: [WPForms Config Bridge](#wpforms-config-bridge).
 
+### WPForms\AttachmentSizeGuard
+
+Sends a WPForms notification without its attachments when the uploaded files together exceed 20 MB, and appends a link to the entry in wp-admin, where the files stay available. A message over the mail server's limit is otherwise rejected whole, so no recipient gets the entry. Off by default; `StarterBase::$wpforms_attachment_size_guard` turns it on. Details: [WPForms attachment size guard](#wpforms-attachment-size-guard).
+
+With `$site_health`, four Site Health checks audit the WPForms notifications (foreign sender, lost replies, one notification for office and visitor, oversized attachments); each can be turned off on its own. Details: [WPForms notification checks](#wpforms-notification-checks).
+
 ### BlockRenderer
 
 Render callback for ACF Gutenberg blocks defined via `block.json`. Migrated from per-theme `functions.php` so projects derived from `portadesign/wordpress-base` carry one versioned source of truth instead of duplicating ~140 lines per theme.
@@ -2016,6 +2022,54 @@ protected bool $wpforms_local_captcha_off = false;
 ```
 
 When any override is active, an admin notice on WPForms admin screens lists which setting keys are read from `wp-config.php` or from the local-install default (shown as `WP_ENVIRONMENT_TYPE=local`), so values saved through the WP admin do not silently disappear at runtime without explanation.
+
+### WPForms attachment size guard
+
+WPForms Pro can attach uploaded files to a notification ("Enable File Upload Attachments"). A form that allows several large files can build a message bigger than the mail server accepts: SendGrid takes 30 MB per message, base64 adds a third, and many SMTP servers take less. The server then rejects the whole message, and neither the office nor the visitor gets the entry.
+
+Turn the guard on in the theme's `Base`:
+
+```php
+protected bool $wpforms_attachment_size_guard = true;
+```
+
+On `wpforms_emails_send_email_data` (priority 99, after WPForms adds the files at 20), `WPForms\AttachmentSizeGuard` sums the raw size of the attachments. Above the limit it removes all of them and puts a notice at the top of the message: in an HTML template a bold lead and a short link ("Open the entry"), in the plain-text template the full wp-admin URL. The notice is Czech when `determine_locale()` starts with `cs`, German when it starts with `de`, English otherwise. An email with no entry ID (entry storage disabled) keeps its attachments, because nobody could open the files in wp-admin.
+
+| Filter | Default | Purpose |
+|---|---|---|
+| `timber_kit_wpforms_attachment_max_bytes` | `20 * 1024 * 1024` | Raw size limit for all attachments together. `0` turns the guard off. Receives the WPForms `Notifications` object. |
+| `timber_kit_wpforms_attachment_notice` | Czech, German or English text | Replaces the notice. Receives the total bytes, the entry URL, the `Notifications` object and whether the template renders HTML; when it does, return safe HTML (escape every value you add). |
+
+What it does not do: the files stay in `wp-content/uploads/wpforms/`, where a direct URL is public, and a `{all_fields}` table in the message still lists those URLs.
+
+### WPForms notification checks
+
+With `$site_health` on and WPForms loaded, the board gets one check per rule. Each reads the published forms and lists every form and notification that breaks the rule (`recommended`, never critical). Reads only.
+
+| Check id | Reports | Fix |
+|---|---|---|
+| `wpforms_notification_sender_domain` | a sender address outside the site's own domains (home host without `www.`, the From WP Mail SMTP forces, subdomains included); `{admin_email}` and an empty sender resolve to the admin address | the site's own noreply address and `{site_name}` |
+| `wpforms_notification_reply_to` | an empty Reply-To while the sender is `noreply@`/`no-reply@` or foreign: a reply would go there, because WP Mail SMTP moves the original sender into Reply-To | the visitor's email field for the office, the office address for the visitor |
+| `wpforms_notification_shared_recipients` | one notification to a fixed address (or `{admin_email}`) and to a `{field_id}` at once | split it into an office notification and a visitor copy |
+| `wpforms_attachment_size` | uploads the notification attaches (only the fields picked in its settings) that can, at the form's own size and count limits, exceed `timber_kit_wpforms_attachment_max_bytes`; only while `$wpforms_attachment_size_guard` is off | turn the guard on, or lower the upload limits |
+
+Measured on the fleet on 2026-12-08: 17 forms on 11 sites sent as another company's noreply address, inherited from a starter form; on three of them the office's replies to a lead went to that address.
+
+Where a finding is intended, turn off only that rule. A sender domain used on purpose stays allowed and the rule keeps watching every other domain:
+
+```php
+add_filter( 'timber_kit_wpforms_allowed_sender_domains', fn ( array $d ) => [ ...$d, 'proficio.cz' ] );
+```
+
+A whole rule goes in the theme's `Base`, with the reason:
+
+```php
+protected function health_checks( array $checks ): array {
+	// Booking form: the office and the guest get one shared confirmation on purpose.
+	unset( $checks['wpforms_notification_shared_recipients'] );
+	return $checks;
+}
+```
 
 ### ACF
 

@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- `$wpforms_attachment_size_guard` (default `false`) and `WPForms\AttachmentSizeGuard`. A WPForms notification
+  with uploaded files attached can exceed the mail server's size limit; the server then rejects the whole message
+  and no recipient gets the entry. Measured on three client sites outside this kit: 32 rejected notifications
+  (`552 message file too big`) between August and December 2026. With the flag on, the kit removes the attachments
+  when they exceed 20 MB together and puts a notice with a link to the entry in wp-admin at the top of the message, where the files stay available
+  (Czech, German or English by the site locale). Tested end to end on proficio.de's SendGrid: 27 MB of uploads
+  passed without attachments, and the same send without the guard was rejected (`max content-length exceeded`).
+  `timber_kit_wpforms_attachment_max_bytes` changes the limit (`0` turns it off) and
+  `timber_kit_wpforms_attachment_notice` replaces the text. An email with no entry ID keeps its attachments.
+- Site Health checks for WPForms notifications (with `$site_health`, only where WPForms runs), one per rule:
+  `wpforms_notification_sender_domain`, `wpforms_notification_reply_to`, `wpforms_notification_shared_recipients`,
+  and `wpforms_attachment_size` (only while `$wpforms_attachment_size_guard` is off). A fleet scan found 17 forms on
+  11 sites sending as another company's noreply address, inherited from a starter form; on three of them the
+  office's replies to a lead went to that address. `timber_kit_wpforms_allowed_sender_domains` allows a domain used
+  on purpose, and a project drops a single rule in `Base::health_checks()`. Reads only. Closes #277.
+
 ## [1.71.0] - 2026-12-04
 
 ### Added
