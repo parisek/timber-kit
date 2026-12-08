@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.73.0] - 2026-12-08
+
 ### Changed
 
 - Site Health: one list of checks. `StarterBase::health_check_set()` returns every check the kit runs on a site:
