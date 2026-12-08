@@ -422,6 +422,32 @@ answer in wp-admin and in WP-CLI, and on a local install with a development CA.
 A check that caches its measurement (`duplicate_security_headers`, 10 minutes)
 skips the cache when `timber_kit_health_use_cache` returns `false`.
 
+#### Health checks from WP-CLI
+
+`wp timber-kit health` runs `health_check_set()`, so it checks exactly what
+Site Health shows, with the project override and the filter applied. It is
+meant for a fleet probe over SSH and for agents reading the result.
+
+```bash
+wp timber-kit health                                  # table
+wp timber-kit health --format=json                    # site, context, counts, checks
+wp timber-kit health --check=rest_users_restricted    # comma-separated ids
+wp timber-kit health --category=security
+```
+
+- **Exit code:** `0` all good, `1` something `recommended` or a check that
+  could not run (status `error`, the other checks still run), `2` something
+  `critical`, `3` no true answer possible: `--skip-plugins`, or an unknown id.
+- **Fresh by default:** checks that cache a measurement measure again
+  (`timber_kit_health_use_cache`); `--cached` lets them answer from the cache.
+- **No mailbox names:** e-mail addresses keep only their domain
+  (`***@example.cz`); `--unmasked` prints them in full.
+- **Context:** the JSON names the SAPI, PHP, WordPress and kit versions, and
+  the image backend with the formats it knows. Image checks measure the PHP
+  that runs them, and WP-CLI can run another PHP build than the web server.
+- Do not pass `--skip-plugins` or `--skip-themes`: the first is refused, the
+  second does not load the kit.
+
 #### Package assets reachable
 
 The `package_assets_reachable` check (category `timber-kit`) is registered
@@ -957,6 +983,7 @@ of these went undocumented for several releases.
 | Command | What it does |
 |---|---|
 | `wp timber-kit updates` | Runs pending block-data migrations. See § Block data migrations. |
+| `wp timber-kit health` | Runs the kit's health checks, the same set Tools → Site Health shows. Table or `--format=json`, exit code 0/1/2 by the worst result. Read-only. See § Health checks from WP-CLI. |
 | `wp timber-kit prune-originals` | Deletes preserved full-resolution originals of `-scaled` images. See § Media processing. |
 | `wp timber-kit rescale-originals` | Re-runs the upload pipeline from preserved originals, so a raised `$big_image_size_threshold` reaches existing `-scaled` images. Dry-run by default, `--apply` to write. See § Media processing. |
 | `wp timber-kit svg-dimensions` | Derives and stores intrinsic `width`/`height` for SVG attachments that have none. See § SVG dimensions. |

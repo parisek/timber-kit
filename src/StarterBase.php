@@ -1375,6 +1375,11 @@ class StarterBase extends Site {
 		// is opt-in by being typed, and the existing backlog needs fixing on
 		// projects that have not flipped the upload flag.
 		\WP_CLI::add_command( 'timber-kit svg-dimensions', \Parisek\TimberKit\Cli\SvgDimensionsCommand::class );
+		// The same check set Site Health shows, for a fleet probe or an agent.
+		\WP_CLI::add_command(
+			'timber-kit health',
+			new \Parisek\TimberKit\Cli\HealthCommand( fn (): array => $this->health_check_set() )
+		);
 	}
 
 	/**
