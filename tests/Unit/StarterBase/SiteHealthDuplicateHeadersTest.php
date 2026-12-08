@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\StarterBase;
 
+use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use Tests\Unit\StarterBaseTestCase;
 
@@ -212,5 +213,16 @@ class SiteHealthDuplicateHeadersTest extends StarterBaseTestCase {
 
 		$this->assertSame( 'recommended', $result['status'] );
 		$this->assertStringContainsString( 'x-frame-options', $result['description'] );
+	}
+
+	public function test_a_fresh_measurement_skips_the_cached_result(): void {
+		Filters\expectApplied( 'timber_kit_health_use_cache' )->once()->andReturn( false );
+		Functions\expect( 'get_transient' )->never();
+		Functions\expect( 'wp_remote_get' )->once()->andReturn( new \stdClass() );
+		Functions\when( 'is_wp_error' )->justReturn( true );
+
+		$result = $this->createStarterBase()->site_health_test_duplicate_security_headers();
+
+		$this->assertStringContainsString( 'could not be verified', $result['label'] );
 	}
 }

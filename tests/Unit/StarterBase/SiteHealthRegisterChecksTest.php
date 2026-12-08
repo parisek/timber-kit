@@ -28,6 +28,13 @@ class SiteHealthRegisterChecksTest extends StarterBaseTestCase {
 		Functions\when( '__' )->returnArg();
 	}
 
+	/**
+	 * The board's defaults need $site_health; it is on in every test here.
+	 */
+	protected function createStarterBase( array $overrides = [] ): StarterBase {
+		return parent::createStarterBase( $overrides + [ 'site_health' => true ] );
+	}
+
 	public function test_default_checks_land_in_direct_tests(): void {
 		$base = $this->createStarterBase();
 
@@ -237,6 +244,7 @@ class SiteHealthRegisterChecksTest extends StarterBaseTestCase {
 		$base = new class extends StarterBase {
 			public function __construct() {
 				// Skip parent constructor to avoid hook registration.
+				$this->site_health = true;
 			}
 			// No SEO plugin: see StarterBaseTestCase for why the real lookup is avoided.
 			protected function breadcrumb_schema_state(): array {

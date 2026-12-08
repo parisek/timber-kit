@@ -403,6 +403,25 @@ per-environment tweaks. Custom checks implement `Health\HealthCheck` (`id`,
 `label`, `category`, `method`, `run(): Result`) and return
 `Result::good()` / `Result::recommended()` / `Result::critical()`.
 
+**One list.** `StarterBase::health_check_set()` returns every check that runs
+on the site, keyed by id: the board's defaults (with `$site_health`), the three
+standalone tests below, then the override and the filter. Site Health reads
+this list, so the override and the filter reach the standalone tests too.
+
+| Standalone test (id) | Category | Flag (default on) | Runs without `$site_health` |
+| --- | --- | --- | --- |
+| `speculation_rules_redundant` | `performance` | `$warn_speculation_rules_plugin_redundant` | yes |
+| `resizer_formats` | `performance` | `$resizer_format_health` | yes |
+| `duplicate_security_headers` | `security` | `$warn_duplicate_security_headers`, with `$security_headers` | yes |
+
+**Loopback requests.** Every check that requests the site itself uses
+`Health\Loopback::args()`: 5 second timeout, and the certificate of the site
+itself is not verified, as in WordPress core's own loopback test (core's
+`https_local_ssl_verify` filter turns verification on). A check gives the same
+answer in wp-admin and in WP-CLI, and on a local install with a development CA.
+A check that caches its measurement (`duplicate_security_headers`, 10 minutes)
+skips the cache when `timber_kit_health_use_cache` returns `false`.
+
 #### Package assets reachable
 
 The `package_assets_reachable` check (category `timber-kit`) is registered

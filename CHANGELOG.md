@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- Site Health: one list of checks. `StarterBase::health_check_set()` returns every check the kit runs on a site:
+  the board's defaults (with `$site_health`), the three standalone tests, then `health_checks()` and
+  `timber_kit_health_checks`. The standalone tests (Speculation Rules plugin, resizer input formats, duplicate
+  security headers) now run through the check registry under their own flags, still without `$site_health`, so the
+  project override and the filter reach them. Their Site Health keys gain the board prefix
+  (`timber_kit_health_speculation_rules_redundant`, `timber_kit_health_resizer_formats`,
+  `timber_kit_health_duplicate_security_headers`), and their label no longer changes with the result. Groundwork
+  for `wp timber-kit health` (#280).
+- Site Health loopback checks share `Health\Loopback::args()`: 5 second timeout, certificate of the site itself not
+  verified, as in core's loopback test (`https_local_ssl_verify` turns it on). Before, only the duplicate headers test
+  skipped verification, so the others failed on a local install with a development CA, in wp-admin and in WP-CLI alike.
+
+### Added
+
+- `timber_kit_health_use_cache` filter: `false` makes a check that caches its measurement measure again
+  (`duplicate_security_headers`).
+
+### Removed
+
+- `StarterBase::site_health_register_speculation_rules_test()`, `site_health_register_resizer_formats_test()` and
+  `site_health_register_duplicate_security_headers_test()`. The registry registers these tests now; no project in the
+  fleet called the methods.
+
 ## [1.72.0] - 2026-12-08
 
 ### Added

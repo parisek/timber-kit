@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Parisek\TimberKit\Health\Check;
 
 use Parisek\TimberKit\Health\HealthCheck;
+use Parisek\TimberKit\Health\Loopback;
 use Parisek\TimberKit\Health\Result;
 
 /**
@@ -33,7 +34,7 @@ final class RestUsersRestricted implements HealthCheck {
 	}
 
 	public function run(): Result {
-		$response = wp_remote_get( rest_url( 'wp/v2/users' ), array( 'timeout' => 5 ) );
+		$response = wp_remote_get( rest_url( 'wp/v2/users' ), Loopback::args() );
 
 		if ( is_wp_error( $response ) ) {
 			return Result::recommended(

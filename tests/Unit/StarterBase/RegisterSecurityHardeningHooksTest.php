@@ -228,7 +228,7 @@ class RegisterSecurityHardeningHooksTest extends StarterBaseTestCase {
 		$this->assertContains( 'wp_headers', $filters );
 	}
 
-	public function test_security_headers_registers_duplicate_headers_site_health_test_by_default(): void {
+	public function test_duplicate_headers_test_is_a_registry_check_not_a_filter_here(): void {
 		$filters = [];
 		Functions\when( 'add_filter' )->alias( function ( $hook, ...$rest ) use ( &$filters ) {
 			$filters[] = $hook;
@@ -241,7 +241,9 @@ class RegisterSecurityHardeningHooksTest extends StarterBaseTestCase {
 
 		$this->invokeRegisterSecurityHardeningHooks( $instance );
 
-		$this->assertContains( 'site_status_tests', $filters );
+		// The test runs through the check registry (standalone_health_checks()).
+		$this->assertContains( 'wp_headers', $filters );
+		$this->assertNotContains( 'site_status_tests', $filters );
 	}
 
 	public function test_duplicate_headers_site_health_test_skipped_when_flag_off(): void {

@@ -10,7 +10,8 @@ use Tests\Unit\StarterBaseTestCase;
 
 /**
  * Verifies that registerSiteHealthHooks() respects the $site_health flag
- * (off = default = no hooks; on = site_status_tests filter registered).
+ * and the standalone tests (no board and no standalone test = no hooks;
+ * either = site_status_tests filter registered).
  */
 class RegisterSiteHealthHooksTest extends StarterBaseTestCase {
 
@@ -19,10 +20,17 @@ class RegisterSiteHealthHooksTest extends StarterBaseTestCase {
 		$method->invoke( $instance );
 	}
 
-	private function bareInstance( bool $site_health ): StarterBase {
+	private function bareInstance( bool $site_health, bool $standalone = true ): StarterBase {
 		$instance = ( new \ReflectionClass( StarterBase::class ) )->newInstanceWithoutConstructor();
-		$prop     = ( new \ReflectionClass( StarterBase::class ) )->getProperty( 'site_health' );
-		$prop->setValue( $instance, $site_health );
+		$values   = array(
+			'site_health'                             => $site_health,
+			'warn_speculation_rules_plugin_redundant' => $standalone,
+			'resizer_format_health'                   => $standalone,
+			'warn_duplicate_security_headers'         => $standalone,
+		);
+		foreach ( $values as $name => $value ) {
+			( new \ReflectionClass( StarterBase::class ) )->getProperty( $name )->setValue( $instance, $value );
+		}
 		return $instance;
 	}
 
@@ -32,9 +40,21 @@ class RegisterSiteHealthHooksTest extends StarterBaseTestCase {
 			$filters[] = $hook;
 		} );
 
-		$this->invokeRegisterSiteHealthHooks( $this->bareInstance( false ) );
+		$this->invokeRegisterSiteHealthHooks( $this->bareInstance( false, false ) );
 
 		$this->assertEmpty( $filters );
+	}
+
+	public function test_standalone_tests_register_the_filter_without_the_board(): void {
+		Functions\when( '__' )->returnArg();
+		$filters = [];
+		Functions\when( 'add_filter' )->alias( function ( $hook, ...$rest ) use ( &$filters ) {
+			$filters[] = $hook;
+		} );
+
+		$this->invokeRegisterSiteHealthHooks( $this->bareInstance( false ) );
+
+		$this->assertSame( [ 'site_status_tests' ], $filters );
 	}
 
 	public function test_site_status_tests_filter_registered_when_flag_on(): void {

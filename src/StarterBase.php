@@ -36,6 +36,7 @@ use Parisek\TimberKit\Health\Check\GtmContainerNotDuplicated;
 use Parisek\TimberKit\Health\Check\PackageAssetsReachable;
 use Parisek\TimberKit\Health\Check\ResizerOutputFormatWritable;
 use Parisek\TimberKit\Health\Check\RestUsersRestricted;
+use Parisek\TimberKit\Health\Check\SiteHealthTestCheck;
 use Parisek\TimberKit\Health\Check\Utf8mb4Tables;
 use Parisek\TimberKit\Health\Check\AcfKeyRowsPresent;
 use Parisek\TimberKit\Acf\KeyRows;
@@ -43,6 +44,7 @@ use Parisek\TimberKit\Health\Check\WpVersionHidden;
 use Parisek\TimberKit\Health\Check\XmlrpcDisabled;
 use Parisek\TimberKit\Health\CheckRegistry;
 use Parisek\TimberKit\Health\HealthCheck;
+use Parisek\TimberKit\Health\Loopback;
 use Parisek\TimberKit\Health\SiteHealthAdapter;
 use Parisek\TimberKit\WPForms\Health\NotificationCheck;
 use Parisek\TimberKit\Seo\BreadcrumbSchema;
@@ -1722,11 +1724,6 @@ class StarterBase extends Site {
 			// wp_headers (same point as the X-Pingback removal) → filterable array, not raw header() calls.
 			add_filter( 'wp_headers', array( $this, 'security_headers' ) );
 
-			if ( $this->warn_duplicate_security_headers ) {
-				// Catches a second, server-level source (e.g. an .htaccess mod_headers block)
-				// duplicating these headers — which PHP cannot see or de-duplicate inline.
-				add_filter( 'site_status_tests', array( $this, 'site_health_register_duplicate_security_headers_test' ) );
-			}
 		}
 	}
 
@@ -1782,11 +1779,9 @@ class StarterBase extends Site {
 		if ( null !== $this->speculation_rules ) {
 			add_filter( 'wp_speculation_rules_configuration', array( $this, 'configure_speculation_rules' ) );
 		}
-		if ( $this->warn_speculation_rules_plugin_redundant ) {
-			add_filter( 'site_status_tests', array( $this, 'site_health_register_speculation_rules_test' ) );
-		}
+		// The Site Health tests of these two flags run through the check
+		// registry (standalone_health_checks()); only the debug section stays here.
 		if ( $this->resizer_format_health ) {
-			add_filter( 'site_status_tests', array( $this, 'site_health_register_resizer_formats_test' ) );
 			add_filter( 'debug_information', array( $this, 'site_health_resizer_formats_debug' ) );
 		}
 		if ( array() !== $this->social_image_fields ) {
@@ -1828,7 +1823,9 @@ class StarterBase extends Site {
 	 * @return void
 	 */
 	private function registerSiteHealthHooks(): void {
-		if ( ! $this->site_health ) {
+		// The board ($site_health) and the three standalone tests share one
+		// registry, so the filter is on whenever either has something to show.
+		if ( ! $this->site_health && array() === $this->standalone_health_checks() ) {
 			return;
 		}
 
@@ -1865,15 +1862,79 @@ class StarterBase extends Site {
 	 * @return array<string, mixed>
 	 */
 	public function site_health_register_checks( $tests ): array {
+		return SiteHealthAdapter::mapTests( $tests, $this->health_check_set() );
+	}
+
+	/**
+	 * Every check the kit runs on this site, keyed by id: the board's
+	 * defaults when $site_health is on, the standalone tests under their own
+	 * flags, then the project override and `timber_kit_health_checks`.
+	 *
+	 * The one list Site Health and `wp timber-kit health` both read, so the
+	 * two never disagree about what is checked. Anything the override or the
+	 * filter returns that is not a HealthCheck is dropped.
+	 *
+	 * @return array<string, HealthCheck>
+	 */
+	public function health_check_set(): array {
 		$registry = new CheckRegistry();
-		foreach ( $this->default_health_checks() as $check ) {
+		$seed     = $this->site_health ? $this->default_health_checks() : array();
+		foreach ( array_merge( $seed, $this->standalone_health_checks() ) as $check ) {
 			$registry->add( $check );
 		}
 
 		$checks = $this->health_checks( $registry->all() );
 		$checks = apply_filters( 'timber_kit_health_checks', $checks );
 
-		return SiteHealthAdapter::mapTests( $tests, is_array( $checks ) ? $checks : array() );
+		return array_filter(
+			is_array( $checks ) ? $checks : array(),
+			static fn ( mixed $check ): bool => $check instanceof HealthCheck
+		);
+	}
+
+	/**
+	 * The three tests that predate the board, each under its own flag (all
+	 * default on), independent of $site_health.
+	 *
+	 * @return list<HealthCheck>
+	 */
+	protected function standalone_health_checks(): array {
+		$checks = array();
+
+		if ( $this->warn_speculation_rules_plugin_redundant ) {
+			$checks[] = new SiteHealthTestCheck(
+				'speculation_rules_redundant',
+				__( 'Speculation Rules is handled by the theme', 'timber-kit' ),
+				'performance',
+				HealthCheck::METHOD_CONFIG,
+				array( $this, 'site_health_test_speculation_rules' )
+			);
+		}
+
+		if ( $this->resizer_format_health ) {
+			$checks[] = new SiteHealthTestCheck(
+				'resizer_formats',
+				__( 'The image resizer can decode every uploadable format', 'timber-kit' ),
+				'performance',
+				HealthCheck::METHOD_EFFECT,
+				array( $this, 'site_health_test_resizer_formats' )
+			);
+		}
+
+		// Catches a second, server-level source (e.g. an .htaccess mod_headers
+		// block) duplicating the headers the theme sends, which PHP cannot see
+		// or de-duplicate inline.
+		if ( $this->security_headers && $this->warn_duplicate_security_headers ) {
+			$checks[] = new SiteHealthTestCheck(
+				'duplicate_security_headers',
+				__( 'Security headers are sent exactly once', 'timber-kit' ),
+				'security',
+				HealthCheck::METHOD_EFFECT,
+				array( $this, 'site_health_test_duplicate_security_headers' )
+			);
+		}
+
+		return $checks;
 	}
 
 	/**
@@ -6297,24 +6358,6 @@ class StarterBase extends Site {
 	}
 
 	/**
-	 * Register a Site Health test that warns when the standalone Speculation
-	 * Rules plugin is still active alongside the theme's built-in handling.
-	 *
-	 * @param array<string, array<string, array<string, mixed>>> $tests The current Site Health tests registry.
-	 * @return array<string, array<string, array<string, mixed>>>
-	 */
-	public function site_health_register_speculation_rules_test( $tests ): array {
-		if ( ! is_array( $tests ) ) {
-			$tests = array( 'direct' => array(), 'async' => array() );
-		}
-		$tests['direct']['timber_kit_speculation_rules_redundant'] = array(
-			'label' => __( 'Speculation Rules plugin redundancy', 'timber-kit' ),
-			'test'  => array( $this, 'site_health_test_speculation_rules' ),
-		);
-		return $tests;
-	}
-
-	/**
 	 * Site Health test callback. Returns a `good` result when the standalone
 	 * plugin is inactive, or a `recommended` result with a link to manage the
 	 * plugin when both code paths are running.
@@ -6354,24 +6397,6 @@ class StarterBase extends Site {
 			),
 			'test'        => 'timber_kit_speculation_rules_redundant',
 		);
-	}
-
-	/**
-	 * Register a Site Health test reporting whether the resizer's image backend
-	 * can decode every image format WordPress accepts as an upload.
-	 *
-	 * @param array<string, array<string, array<string, mixed>>> $tests The current Site Health tests registry.
-	 * @return array<string, array<string, array<string, mixed>>>
-	 */
-	public function site_health_register_resizer_formats_test( $tests ): array {
-		if ( ! is_array( $tests ) ) {
-			$tests = array( 'direct' => array(), 'async' => array() );
-		}
-		$tests['direct']['timber_kit_resizer_formats'] = array(
-			'label' => __( 'Image resizer format support', 'timber-kit' ),
-			'test'  => array( $this, 'site_health_test_resizer_formats' ),
-		);
-		return $tests;
 	}
 
 	/**
@@ -6445,34 +6470,6 @@ class StarterBase extends Site {
 			'fields'      => $fields,
 		);
 		return $info;
-	}
-
-	/**
-	 * Register a Site Health test that warns when the live response carries a
-	 * managed security header more than once — the signature of a second,
-	 * server-level source (Apache `.htaccess` `mod_headers`, an nginx
-	 * `add_header`, or a security plugin) emitting the same headers
-	 * `security_headers()` already sends.
-	 *
-	 * Why this has to be a Site Health (out-of-band) check rather than an inline
-	 * guard: the theme's PHP layer cannot see — let alone de-duplicate — a header
-	 * added by the web server, because `mod_headers` / `add_header` run *after*
-	 * PHP has handed back the response. `headers_list()` only reports PHP-set
-	 * headers, so the duplicate is invisible during the request and can only be
-	 * detected by inspecting the fully-assembled response over a loopback request.
-	 *
-	 * @param array<string, array<string, array<string, mixed>>> $tests The current Site Health tests registry.
-	 * @return array<string, array<string, array<string, mixed>>>
-	 */
-	public function site_health_register_duplicate_security_headers_test( $tests ): array {
-		if ( ! is_array( $tests ) ) {
-			$tests = array( 'direct' => array(), 'async' => array() );
-		}
-		$tests['direct']['timber_kit_duplicate_security_headers'] = array(
-			'label' => __( 'Duplicate security headers', 'timber-kit' ),
-			'test'  => array( $this, 'site_health_test_duplicate_security_headers' ),
-		);
-		return $tests;
 	}
 
 	/**
@@ -6553,7 +6550,7 @@ class StarterBase extends Site {
 	 * @return array<int, string>|null
 	 */
 	private function duplicate_security_headers(): ?array {
-		$cached = get_transient( 'timber_kit_duplicate_security_headers' );
+		$cached = Loopback::useCache() ? get_transient( 'timber_kit_duplicate_security_headers' ) : false;
 		if ( is_array( $cached ) ) {
 			return $cached;
 		}
@@ -6564,11 +6561,7 @@ class StarterBase extends Site {
 		// acceptable, since that copy carries the same duplication.)
 		$response = wp_remote_get(
 			add_query_arg( 'timber-kit-health', '1', home_url( '/' ) ),
-			array(
-				'timeout'     => 5,
-				'redirection' => 0,
-				'sslverify'   => false,
-			)
+			Loopback::args( array( 'redirection' => 0 ) )
 		);
 
 		if ( is_wp_error( $response ) ) {
