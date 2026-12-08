@@ -22,6 +22,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- `wp timber-kit health` (#280): runs the same check set as Site Health (`health_check_set()`) and prints a table or
+  JSON (`--format=json`: site, run context, counts, checks). Exit code `0` all good, `1` recommended or a check that
+  could not run, `2` critical, `3` refused (`--skip-plugins`, unknown `--check` id). Measures again by default
+  (`--cached` to allow the cache); e-mail addresses keep only their domain (`--unmasked` for full addresses). The run
+  context names SAPI, PHP, WordPress and kit versions and the image formats the backend knows, because WP-CLI can
+  run another PHP build than the web server. `Health\Report` and `Health\RunContext` hold the logic.
+
 - `timber_kit_health_use_cache` filter: `false` makes a check that caches its measurement measure again
   (`duplicate_security_headers`).
 
