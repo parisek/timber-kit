@@ -17,7 +17,7 @@ namespace Parisek\TimberKit\WPForms;
  * The guard runs on `wpforms_emails_send_email_data` after WPForms adds the
  * files (priority 20). When the files together exceed the limit, it removes
  * all attachments and appends a notice with a link to the entry in wp-admin,
- * where the files stay available. The limit is {@see self::DEFAULT_MAX_BYTES}
+ * where the files stay available. The notice comes first in the message. The limit is {@see self::DEFAULT_MAX_BYTES}
  * of raw file size, changed with `timber_kit_wpforms_attachment_max_bytes`
  * (`0` turns the guard off). `timber_kit_wpforms_attachment_notice` replaces
  * the notice text.
@@ -80,17 +80,20 @@ final class AttachmentSizeGuard {
 		}
 
 		$url    = admin_url( 'admin.php?page=wpforms-entries&view=details&entry_id=' . $entry_id );
+		$html   = self::is_html( $email );
 		$notice = (string) apply_filters(
 			'timber_kit_wpforms_attachment_notice',
-			self::default_notice( $total, $url ),
+			self::default_notice( $total, $url, $html ),
 			$total,
 			$url,
-			$email
+			$email,
+			$html
 		);
 
 		$data['attachments'] = array();
-		// "\r\n" becomes <br/> in the HTML templates and stays as is in plain text.
-		$data['message'] = (string) ( $data['message'] ?? '' ) . "\r\n\r\n" . $notice;
+		// First, so the recipient reads it before the entry. "\r\n" becomes
+		// <br/> in the HTML templates and stays as is in plain text.
+		$data['message'] = $notice . "\r\n\r\n" . (string) ( $data['message'] ?? '' );
 
 		return $data;
 	}
@@ -113,30 +116,54 @@ final class AttachmentSizeGuard {
 	}
 
 	/**
+	 * Whether WPForms renders this email with an HTML template.
+	 *
+	 * WPForms' plain-text template is named `none`. An object that does not
+	 * say counts as plain text, which is safe in both.
+	 *
+	 * @param mixed $email WPForms `Notifications` instance.
+	 * @return bool
+	 */
+	private static function is_html( mixed $email ): bool {
+		if ( ! is_object( $email ) || ! method_exists( $email, 'get_current_template' ) ) {
+			return false;
+		}
+		$template = (string) $email->get_current_template();
+
+		return '' !== $template && 'none' !== $template;
+	}
+
+	/**
 	 * The notice in Czech on a Czech site, in English elsewhere.
 	 *
-	 * Plain text only: the plain-text template would show HTML tags as text.
-	 * The HTML templates make the URL clickable.
+	 * HTML templates get a bold lead and a short link; the plain-text template
+	 * gets the full URL, because it would show tags as text.
 	 *
 	 * @param int    $total Total attachment size in bytes.
 	 * @param string $url   Entry details URL in wp-admin.
+	 * @param bool   $html  Whether the template renders HTML.
 	 * @return string
 	 */
-	private static function default_notice( int $total, string $url ): string {
+	private static function default_notice( int $total, string $url, bool $html ): string {
 		$mb = (int) ceil( $total / ( 1024 * 1024 ) );
+		$cs = str_starts_with( (string) determine_locale(), 'cs' );
 
-		if ( str_starts_with( (string) determine_locale(), 'cs' ) ) {
-			return sprintf(
-				'Přílohy (%d MB) jsou pro e-mail příliš velké, proto nejsou přiložené. Soubory najdete u záznamu v administraci webu: %s',
-				$mb,
-				$url
-			);
+		$lead = $cs ? 'Přílohy nejsou v e-mailu.' : 'The attachments are not in this email.';
+		$body = $cs
+			? sprintf( 'Soubory (%d MB) jsou pro e-mail příliš velké. Najdete je u záznamu v administraci webu', $mb )
+			: sprintf( 'The files (%d MB) are too large for email. They are available with the entry in the site admin', $mb );
+		$link = $cs ? 'Otevřít záznam' : 'Open the entry';
+
+		if ( ! $html ) {
+			return sprintf( '%s %s: %s', $lead, $body, $url );
 		}
 
 		return sprintf(
-			'The attachments (%d MB) are too large for email, so they are not attached. The files are available with the entry in the site admin: %s',
-			$mb,
-			$url
+			'<strong>%s</strong> %s: <a href="%s">%s</a>',
+			$lead,
+			$body,
+			htmlspecialchars( $url, ENT_QUOTES ),
+			$link
 		);
 	}
 

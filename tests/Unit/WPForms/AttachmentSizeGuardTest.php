@@ -50,11 +50,15 @@ class AttachmentSizeGuardTest extends TestCase {
 		return $file;
 	}
 
-	private function email( int $entry_id = 42 ): object {
-		$email           = new \stdClass();
-		$email->entry_id = $entry_id;
+	private function email( int $entry_id = 42, string $template = 'none' ): object {
+		return new class( $entry_id, $template ) {
+			public function __construct( public int $entry_id, private string $template ) {
+			}
 
-		return $email;
+			public function get_current_template(): string {
+				return $this->template;
+			}
+		};
 	}
 
 	/**
@@ -102,14 +106,14 @@ class AttachmentSizeGuardTest extends TestCase {
 		$this->assertSame( $data, AttachmentSizeGuard::filter_email_data( $data, $this->email() ) );
 	}
 
-	public function test_attachments_over_the_limit_are_dropped_and_the_message_says_where_they_are(): void {
+	public function test_attachments_over_the_limit_are_dropped_and_the_notice_comes_first(): void {
 		$this->limit( 100 );
 		$data = $this->data( array( $this->file_of( 60 ), $this->file_of( 41 ) ) );
 
 		$result = AttachmentSizeGuard::filter_email_data( $data, $this->email( 42 ) );
 
 		$this->assertSame( array(), $result['attachments'] );
-		$this->assertStringStartsWith( '{all_fields}', $result['message'] );
+		$this->assertStringEndsWith( "\r\n\r\n{all_fields}", $result['message'] );
 		$this->assertStringContainsString(
 			'https://example.test/wp-admin/admin.php?page=wpforms-entries&view=details&entry_id=42',
 			$result['message']
@@ -118,14 +122,33 @@ class AttachmentSizeGuardTest extends TestCase {
 		$this->assertSame( $data['subject'], $result['subject'] );
 	}
 
-	public function test_the_notice_uses_line_breaks_that_both_wpforms_templates_render(): void {
+	public function test_the_plain_text_template_gets_no_markup(): void {
 		$this->limit( 10 );
-		$data = $this->data( array( $this->file_of( 11 ) ) );
 
-		$result = AttachmentSizeGuard::filter_email_data( $data, $this->email() );
+		$result = AttachmentSizeGuard::filter_email_data( $this->data( array( $this->file_of( 11 ) ) ), $this->email( 42, 'none' ) );
 
-		// HTML templates turn "\r\n" into <br/>; the plain-text template keeps it.
-		$this->assertStringContainsString( "{all_fields}\r\n\r\n", $result['message'] );
+		$this->assertStringNotContainsString( '<', $result['message'] );
+	}
+
+	public function test_an_html_template_gets_a_short_link_and_a_bold_lead(): void {
+		$this->limit( 10 );
+
+		$result = AttachmentSizeGuard::filter_email_data( $this->data( array( $this->file_of( 11 ) ) ), $this->email( 42, 'classic' ) );
+
+		$this->assertStringContainsString( '<strong>', $result['message'] );
+		$this->assertMatchesRegularExpression(
+			'#<a href="https://example\.test/wp-admin/admin\.php\?page=wpforms-entries&amp;view=details&amp;entry_id=42">[^<]+</a>#',
+			$result['message']
+		);
+	}
+
+	public function test_an_email_object_without_a_template_counts_as_plain_text(): void {
+		$this->limit( 10 );
+		$email           = new \stdClass();
+		$email->entry_id = 42;
+
+		$result = AttachmentSizeGuard::filter_email_data( $this->data( array( $this->file_of( 11 ) ) ), $email );
+
 		$this->assertStringNotContainsString( '<', $result['message'] );
 	}
 
@@ -144,7 +167,7 @@ class AttachmentSizeGuardTest extends TestCase {
 
 		$result = AttachmentSizeGuard::filter_email_data( $this->data( array( $this->file_of( 11 ) ) ), $this->email() );
 
-		$this->assertSame( "{all_fields}\r\n\r\nCustom notice", $result['message'] );
+		$this->assertSame( "Custom notice\r\n\r\n{all_fields}", $result['message'] );
 	}
 
 	public function test_without_an_entry_the_attachments_stay(): void {
