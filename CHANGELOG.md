@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.73.1] - 2026-12-08
+
 ### Fixed
 
 - `wp timber-kit health`: `package_assets_reachable` reported "could not verify, HTTP 301" on an https site. WP-CLI has
