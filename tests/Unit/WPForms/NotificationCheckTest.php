@@ -47,6 +47,7 @@ class NotificationCheckTest extends HealthTestCase {
 								'sender_address'                => 'noreply@oekoplan.cz',
 								'replyto'                       => '',
 								'file_upload_attachment_enable' => '1',
+								'file_upload_attachment_fields' => array( 3 ),
 							),
 						),
 					),

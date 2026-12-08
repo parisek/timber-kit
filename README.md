@@ -2038,7 +2038,7 @@ On `wpforms_emails_send_email_data` (priority 99, after WPForms adds the files a
 | Filter | Default | Purpose |
 |---|---|---|
 | `timber_kit_wpforms_attachment_max_bytes` | `20 * 1024 * 1024` | Raw size limit for all attachments together. `0` turns the guard off. Receives the WPForms `Notifications` object. |
-| `timber_kit_wpforms_attachment_notice` | Czech or English text | Replaces the notice. Receives the total bytes, the entry URL, the `Notifications` object and whether the template renders HTML. |
+| `timber_kit_wpforms_attachment_notice` | Czech or English text | Replaces the notice. Receives the total bytes, the entry URL, the `Notifications` object and whether the template renders HTML; when it does, return safe HTML (escape every value you add). |
 
 What it does not do: the files stay in `wp-content/uploads/wpforms/`, where a direct URL is public, and a `{all_fields}` table in the message still lists those URLs.
 
@@ -2051,7 +2051,7 @@ With `$site_health` on and WPForms loaded, the board gets one check per rule. Ea
 | `wpforms_notification_sender_domain` | a sender address outside the site's own domains (home host without `www.`, the From WP Mail SMTP forces, subdomains included); `{admin_email}` and an empty sender resolve to the admin address | the site's own noreply address and `{site_name}` |
 | `wpforms_notification_reply_to` | an empty Reply-To while the sender is `noreply@`/`no-reply@` or foreign: a reply would go there, because WP Mail SMTP moves the original sender into Reply-To | the visitor's email field for the office, the office address for the visitor |
 | `wpforms_notification_shared_recipients` | one notification to a fixed address (or `{admin_email}`) and to a `{field_id}` at once | split it into an office notification and a visitor copy |
-| `wpforms_attachment_size` | attached uploads that can exceed `timber_kit_wpforms_attachment_max_bytes`; only while `$wpforms_attachment_size_guard` is off | turn the guard on, or lower the upload limits |
+| `wpforms_attachment_size` | uploads the notification attaches (only the fields picked in its settings) that can, at the form's own size and count limits, exceed `timber_kit_wpforms_attachment_max_bytes`; only while `$wpforms_attachment_size_guard` is off | turn the guard on, or lower the upload limits |
 
 Measured on the fleet on 2026-12-08: 17 forms on 11 sites sent as another company's noreply address, inherited from a starter form; on three of them the office's replies to a lead went to that address.
 

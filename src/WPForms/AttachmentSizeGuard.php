@@ -17,10 +17,13 @@ namespace Parisek\TimberKit\WPForms;
  * The guard runs on `wpforms_emails_send_email_data` after WPForms adds the
  * files (priority 20). When the files together exceed the limit, it removes
  * all attachments and appends a notice with a link to the entry in wp-admin,
- * where the files stay available. The notice comes first in the message. The limit is {@see self::DEFAULT_MAX_BYTES}
- * of raw file size, changed with `timber_kit_wpforms_attachment_max_bytes`
+ * where the files stay available. The notice comes first in the message.
+ * The limit is {@see self::DEFAULT_MAX_BYTES} of raw file size, changed with `timber_kit_wpforms_attachment_max_bytes`
  * (`0` turns the guard off). `timber_kit_wpforms_attachment_notice` replaces
- * the notice text.
+ * the notice; its last argument says whether the template renders HTML, and
+ * the filter must then return safe HTML (escape every value it adds). The
+ * HTML/plain split follows WPForms' own rule: only the template `none` is
+ * plain text.
  *
  * An email with no entry ID (entry storage disabled) keeps its attachments:
  * nobody could open the files in wp-admin.

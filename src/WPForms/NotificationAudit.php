@@ -104,9 +104,11 @@ final class NotificationAudit {
 	/**
 	 * Notifications that attach uploads which together can exceed the limit.
 	 *
-	 * The size a form allows is the sum over its upload fields of
-	 * `max_size` (MB) times `max_file_number`. An empty `max_size` means the
-	 * server's upload limit; an empty `max_file_number` means one file.
+	 * The size a notification can attach is the sum over the upload fields it
+	 * attaches (`file_upload_attachment_fields`; none picked attaches nothing)
+	 * of `max_size` (MB) times `max_file_number`. An empty `max_size` means the
+	 * server's upload limit; an empty `max_file_number` means one file. It is
+	 * the upper bound the form settings allow, not a measured size.
 	 *
 	 * @param list<array{id: int, title: string, data: array<string, mixed>}> $forms
 	 * @param int $max_bytes          The limit, in bytes.
@@ -119,9 +121,11 @@ final class NotificationAudit {
 			if ( empty( $n['file_upload_attachment_enable'] ) ) {
 				continue;
 			}
+			// WPForms attaches only the upload fields picked in the notification.
+			$picked  = array_map( 'intval', (array) ( $n['file_upload_attachment_fields'] ?? array() ) );
 			$allowed = 0;
-			foreach ( (array) ( $form['data']['fields'] ?? array() ) as $field ) {
-				if ( ! is_array( $field ) || 'file-upload' !== ( $field['type'] ?? '' ) ) {
+			foreach ( (array) ( $form['data']['fields'] ?? array() ) as $id => $field ) {
+				if ( ! is_array( $field ) || 'file-upload' !== ( $field['type'] ?? '' ) || ! in_array( (int) ( $field['id'] ?? $id ), $picked, true ) ) {
 					continue;
 				}
 				$mb       = (float) ( $field['max_size'] ?? 0 );

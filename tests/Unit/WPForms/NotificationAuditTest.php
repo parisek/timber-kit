@@ -185,7 +185,7 @@ class NotificationAuditTest extends TestCase {
 	public function test_attachments_that_can_exceed_the_limit_are_reported(): void {
 		$fields = array( 3 => array( 'type' => 'file-upload', 'max_size' => '15', 'max_file_number' => '40' ) );
 		$found  = $this->audit()->oversizedAttachments(
-			$this->form( array( 1 => $this->notification( array( 'file_upload_attachment_enable' => '1' ) ) ), $fields ),
+			$this->form( array( 1 => $this->notification( array( 'file_upload_attachment_enable' => '1', 'file_upload_attachment_fields' => array( 3 ) ) ) ), $fields ),
 			20 * 1024 * 1024,
 			8 * 1024 * 1024
 		);
@@ -197,7 +197,7 @@ class NotificationAuditTest extends TestCase {
 	public function test_attachments_within_the_limit_pass(): void {
 		$fields = array( 3 => array( 'type' => 'file-upload', 'max_size' => '5', 'max_file_number' => '2' ) );
 		$found  = $this->audit()->oversizedAttachments(
-			$this->form( array( 1 => $this->notification( array( 'file_upload_attachment_enable' => '1' ) ) ), $fields ),
+			$this->form( array( 1 => $this->notification( array( 'file_upload_attachment_enable' => '1', 'file_upload_attachment_fields' => array( 3 ) ) ) ), $fields ),
 			20 * 1024 * 1024,
 			8 * 1024 * 1024
 		);
@@ -208,7 +208,7 @@ class NotificationAuditTest extends TestCase {
 	public function test_an_empty_max_size_uses_the_server_upload_limit_and_one_file(): void {
 		$fields = array( 3 => array( 'type' => 'file-upload', 'max_size' => '' ) );
 		$found  = $this->audit()->oversizedAttachments(
-			$this->form( array( 1 => $this->notification( array( 'file_upload_attachment_enable' => '1' ) ) ), $fields ),
+			$this->form( array( 1 => $this->notification( array( 'file_upload_attachment_enable' => '1', 'file_upload_attachment_fields' => array( 3 ) ) ) ), $fields ),
 			20 * 1024 * 1024,
 			64 * 1024 * 1024
 		);
@@ -223,5 +223,30 @@ class NotificationAuditTest extends TestCase {
 			array(),
 			$this->audit()->oversizedAttachments( $this->form( array( 1 => $this->notification() ), $fields ), 20 * 1024 * 1024, 8 * 1024 * 1024 )
 		);
+	}
+
+	public function test_only_the_upload_fields_the_notification_attaches_count(): void {
+		$fields = array(
+			3 => array( 'type' => 'file-upload', 'max_size' => '5', 'max_file_number' => '1' ),
+			4 => array( 'type' => 'file-upload', 'max_size' => '100', 'max_file_number' => '10' ),
+		);
+		$found  = $this->audit()->oversizedAttachments(
+			$this->form( array( 1 => $this->notification( array( 'file_upload_attachment_enable' => '1', 'file_upload_attachment_fields' => array( 3 ) ) ) ), $fields ),
+			20 * 1024 * 1024,
+			8 * 1024 * 1024
+		);
+
+		$this->assertSame( array(), $found );
+	}
+
+	public function test_attachments_on_with_no_field_selected_attach_nothing(): void {
+		$fields = array( 3 => array( 'type' => 'file-upload', 'max_size' => '100', 'max_file_number' => '10' ) );
+		$found  = $this->audit()->oversizedAttachments(
+			$this->form( array( 1 => $this->notification( array( 'file_upload_attachment_enable' => '1' ) ) ), $fields ),
+			20 * 1024 * 1024,
+			8 * 1024 * 1024
+		);
+
+		$this->assertSame( array(), $found );
 	}
 }
