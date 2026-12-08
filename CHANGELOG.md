@@ -22,6 +22,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- WP Mail SMTP delivery checks (#279), with `$site_health` and WP Mail SMTP active, category `mail`:
+  `wp_mail_smtp_failing_now` is `critical` when the last send on a connection failed (WP Mail SMTP's own failure
+  record), `wp_mail_smtp_recent_failures` is `recommended` from one sending error in its debug events in the last
+  7 days. Test emails count. `WPMailSMTP\MailLog` reads both sources; the checks send nothing.
 - `wp timber-kit health` (#280): runs the same check set as Site Health (`health_check_set()`) and prints a table or
   JSON (`--format=json`: site, run context, counts, checks). Exit code `0` all good, `1` recommended or a check that
   could not run, `2` critical, `3` refused (`--skip-plugins`, unknown `--check` id). Measures again by default

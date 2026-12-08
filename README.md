@@ -2117,6 +2117,17 @@ protected function health_checks( array $checks ): array {
 }
 ```
 
+### WP Mail SMTP delivery checks
+
+With `$site_health` and [WP Mail SMTP](https://wordpress.org/plugins/wp-mail-smtp/) active, two checks in category `mail` say whether the site's mail goes out. Both read what the free plugin already stores; they send nothing.
+
+| Check | Status | Reads |
+| --- | --- | --- |
+| `wp_mail_smtp_failing_now` | `critical` when the last send on a connection failed: names the connection, the age, the mailer, whether it was a test email, and the error | option `wp_mail_smtp_email_sending_debug`. WP Mail SMTP clears it before each send, so a record means the last email failed |
+| `wp_mail_smtp_recent_failures` | `recommended` from **one** sending error in the last 7 days: the count, the newest time (UTC) and its text | error events (`event_type` 0) in `{prefix}wpmailsmtp_debug_events`, logged whether debug logging is on or not. No table: `good`, and the summary says so |
+
+A failed test email counts: it is the same broken transport. One error is enough, because a lost form notification is a lost enquiry and nobody reads the plugin's log. In `wp timber-kit health` the e-mail addresses in the error text keep only their domain.
+
 ### ACF
 
 | Property | Type | Default | Description |

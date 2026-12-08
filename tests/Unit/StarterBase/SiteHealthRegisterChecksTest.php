@@ -181,6 +181,26 @@ class SiteHealthRegisterChecksTest extends StarterBaseTestCase {
 		$this->assertArrayNotHasKey( 'timber_kit_health_wpforms_attachment_size', $tests['direct'] );
 	}
 
+	#[PreserveGlobalState( false )]
+	#[RunInSeparateProcess]
+	public function test_wp_mail_smtp_checks_are_registered_when_the_plugin_is_loaded(): void {
+		Functions\when( 'wp_mail_smtp' )->justReturn( null );
+
+		$tests = $this->createStarterBase()->site_health_register_checks( [ 'direct' => [], 'async' => [] ] );
+
+		$this->assertArrayHasKey( 'timber_kit_health_wp_mail_smtp_failing_now', $tests['direct'] );
+		$this->assertArrayHasKey( 'timber_kit_health_wp_mail_smtp_recent_failures', $tests['direct'] );
+	}
+
+	#[PreserveGlobalState( false )]
+	#[RunInSeparateProcess]
+	public function test_wp_mail_smtp_checks_are_not_registered_without_the_plugin(): void {
+		$tests = $this->createStarterBase()->site_health_register_checks( [ 'direct' => [], 'async' => [] ] );
+
+		$this->assertArrayNotHasKey( 'timber_kit_health_wp_mail_smtp_failing_now', $tests['direct'] );
+		$this->assertArrayNotHasKey( 'timber_kit_health_wp_mail_smtp_recent_failures', $tests['direct'] );
+	}
+
 	public function test_breadcrumb_check_is_registered_while_the_suppression_is_active(): void {
 		$base = $this->createStarterBase( [
 			'seo_suppress_plugin_breadcrumb' => true,
