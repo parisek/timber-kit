@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `KeyRows::candidatePostIds()` passed its arguments to `prepare()` in a different order than the placeholders appear in
+  the SQL, so the after id was bound to the first field-name placeholder. Pagination never advanced: `wp timber-kit
+  acf-key-rows` looped for ever on a site with 200 or more candidates, and the `acf_key_rows_present` health check
+  scanned the first batch again until its limit, so it under-reported (25 rows on 12 posts on one site, against 185 on
+  136). The alphabetically first field name was never checked. Arguments now follow the SQL order (#287).
+
 ## [1.73.1] - 2026-12-08
 
 ### Fixed
