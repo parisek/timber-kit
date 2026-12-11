@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Breeze\WarmupSitemap;
 
 use Brain\Monkey;
+use Breeze\Cache\Breeze_Cache_Preloader;
 use Brain\Monkey\Functions;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
@@ -24,6 +25,7 @@ class TailTickTest extends TestCase {
 		parent::setUp();
 		Monkey\setUp();
 		WarmupSitemap::reset_for_tests();
+		Breeze_Cache_Preloader::$dispatched = array();
 	}
 
 	protected function tearDown(): void {
@@ -186,5 +188,86 @@ class TailTickTest extends TestCase {
 
 		$this->assertSame( array(), $scheduled, 'with the flag off, nothing gets scheduled.' );
 		$this->assertSame( array(), $written, 'with the flag off, nothing gets written.' );
+	}
+
+	/**
+	 * Serve a tail of three URLs with the cursor at the start, and capture the
+	 * cursor write and the scheduled hooks.
+	 *
+	 * @param array<string, mixed>|null $written   Receives the cursor write.
+	 * @param list<string>              $scheduled Receives the scheduled hooks.
+	 */
+	private function serveTail( ?array &$written, array &$scheduled ): void {
+		$tail = array( 'urls' => array( 'https://example.test/a/', 'https://example.test/b/', 'https://example.test/c/' ), 'hash' => 'H' );
+		Functions\when( 'get_option' )->alias(
+			static function ( string $key ) use ( $tail ) {
+				if ( 'breeze_preload_queue' === $key ) {
+					return array();
+				}
+
+				return str_contains( $key, 'cursor' )
+					? array( 'index' => 0, 'hash' => 'H' )
+					: $tail;
+			}
+		);
+		Functions\when( 'update_option' )->alias(
+			function ( string $key, $value ) use ( &$written ): bool {
+				if ( str_contains( $key, 'cursor' ) ) {
+					$written = $value;
+				}
+
+				return true;
+			}
+		);
+		Functions\when( 'as_schedule_single_action' )->alias(
+			function ( int $when, string $hook ) use ( &$scheduled ): int {
+				$scheduled[] = $hook;
+
+				return 1;
+			}
+		);
+	}
+
+	public function test_dispatches_the_batch_through_breezes_namespaced_preloader(): void {
+		// Breeze declares the preloader in Breeze\Cache. A call to the global
+		// name failed with "Class not found" on every tick that got this far.
+		$this->enableTail( 2 );
+		$written   = null;
+		$scheduled = array();
+		$this->serveTail( $written, $scheduled );
+
+		WarmupSitemap::runTailTick();
+
+		$this->assertSame(
+			array( 'https://example.test/a/', 'https://example.test/b/' ),
+			Breeze_Cache_Preloader::$dispatched
+		);
+	}
+
+	public function test_a_missing_preloader_keeps_the_cursor_and_ends_the_chain(): void {
+		// Breeze inactive or its API renamed: dispatching nothing must not
+		// count as progress, and a tick every five minutes that can never
+		// succeed is noise. The next purge starts the chain again.
+		$this->enableTail( 2 );
+		WarmupSitemap::set_preloader_class_for_tests( 'Breeze\\Cache\\No_Such_Preloader' );
+		$written   = null;
+		$scheduled = array();
+		$this->serveTail( $written, $scheduled );
+		$log      = (string) tempnam( sys_get_temp_dir(), 'tk-breeze-' );
+		$previous = (string) ini_get( 'error_log' );
+		ini_set( 'error_log', $log );
+
+		try {
+			WarmupSitemap::runTailTick();
+		} finally {
+			ini_set( 'error_log', $previous );
+		}
+		$logged = (string) file_get_contents( $log );
+		unlink( $log );
+
+		$this->assertNull( $written, 'the cursor must not advance' );
+		$this->assertSame( array(), $scheduled, 'no successor tick' );
+		$this->assertSame( array(), Breeze_Cache_Preloader::$dispatched );
+		$this->assertSame( 1, substr_count( $logged, 'No_Such_Preloader' ), 'one log line names the missing class' );
 	}
 }

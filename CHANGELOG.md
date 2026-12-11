@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The Breeze warmup tail (`$breeze_warmup_tail`) never warmed a URL. Each tick called the global
+  `\Breeze_Cache_Preloader::preload_url()`, but every Breeze release that ships the preloader (2.6.0 and later) declares
+  it in `Breeze\Cache`. A tick that reached the dispatch failed with `Class "Breeze_Cache_Preloader" not found`, and
+  ticks that stopped earlier completed, so the failure looked rare. The tick now calls
+  `Breeze\Cache\Breeze_Cache_Preloader::preload_url()`. When the class is missing it logs one line, keeps the cursor and
+  ends the chain until the next purge (#291).
+
+### Added
+
+- CI job `Breeze contract` checks every Breeze symbol the kit uses (the preloader class and its `preload_url()`
+  signature, `breeze_preload_queue`, `breeze_preload_last_warm`, `breeze_preload_urls`, `breeze_clear_all_cache`, the
+  custom-header keys and the detection symbols) against the real plugin from wordpress.org: 2.6.0 and the latest
+  release, on every PR and weekly. The test stub for the preloader moves into `Breeze\Cache` (#291).
+
 ## [1.73.2] - 2026-12-11
 
 ### Fixed

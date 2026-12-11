@@ -1371,10 +1371,14 @@ lower. Size the batch by the origin-render budget you can afford in a tick
 that does run, not by the hourly total the multiplication suggests.
 
 **The cursor counts URLs dispatched, not URLs warmed.** Each tick hands its
-batch to `Breeze_Cache_Preloader::preload_url()`, which returns `void` and
-may reject a URL outright. The tail advancing past a URL means it was handed
+batch to `Breeze\Cache\Breeze_Cache_Preloader::preload_url()`, which returns `void`
+and may reject a URL outright. The tail advancing past a URL means it was handed
 to Breeze, not that the origin rendered it. There is no confirmation signal
 to build on: Breeze does not report back.
+
+**Without the preloader the tail stops.** When Breeze is inactive or the class
+is missing, a tick logs one line, keeps the cursor and schedules no successor.
+The next purge starts the tail again.
 
 **The five-minute interval is fixed, not a filter.** `$breeze_warmup_tail_batch`
 is the only knob; the tick's own cadence stays constant so the brake against
