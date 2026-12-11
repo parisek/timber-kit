@@ -71,6 +71,13 @@ class OriginalImageRescaler {
 			'reason'   => '',
 		);
 
+		// No post has an ID below 1, but core does not treat one as "nothing":
+		// the meta functions take absint(), so -3 reads and writes post 3, and
+		// wp_get_attachment_metadata( 0 ) falls back to the global post.
+		if ( $attachment_id < 1 ) {
+			return array_merge( $result, array( 'status' => 'no_original' ) );
+		}
+
 		$pending = get_post_meta( $attachment_id, self::JOURNAL_KEY, true );
 		if ( is_array( $pending ) && ! empty( $pending['rows'] ) ) {
 			if ( $dry_run ) {
@@ -297,6 +304,7 @@ class OriginalImageRescaler {
 	 * stay on disk. Core names them from the original, so a later run that
 	 * succeeds writes over them.
 	 *
+	 * @param positive-int         $attachment_id
 	 * @param array<string, mixed> $journal
 	 * @return string|null Why recovery was refused, or null once it is done.
 	 */
