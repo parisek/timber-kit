@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.73.2] - 2026-12-11
+
 ### Fixed
 
 - `OriginalImageRescaler::rescale()` answers `no_original` for an ID below 1 and reads nothing. Before, core's
