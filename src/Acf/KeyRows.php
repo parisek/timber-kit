@@ -186,7 +186,8 @@ class KeyRows {
 				)
 			ORDER BY m.post_id ASC
 			LIMIT %d",
-			array_merge( $types, $names, array( $after_id, $limit ) )
+			// In the order the placeholders appear in the SQL above (#287).
+			array_merge( $types, array( $after_id ), $names, array( $limit ) )
 		) );
 
 		return is_array( $ids ) ? array_values( array_map( 'intval', $ids ) ) : array();

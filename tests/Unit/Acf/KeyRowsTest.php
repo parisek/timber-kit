@@ -57,6 +57,55 @@ class KeyRowsTest extends TestCase {
 		unset( $GLOBALS['wpdb'] );
 	}
 
+	/**
+	 * The arguments must reach prepare() in the order their placeholders appear
+	 * in the SQL. Bound out of order, the after id took a field-name slot and
+	 * `m.post_id > %d` compared against a name, so every page returned the
+	 * first batch again and the CLI loop never ended (#287).
+	 */
+	public function test_candidate_query_binds_after_id_and_names_where_they_appear(): void {
+		Functions\when( 'acf_get_field_groups' )->justReturn( [ [ 'key' => 'group_a' ] ] );
+		Functions\when( 'acf_get_fields' )->justReturn( [
+			[ 'name' => 'address', 'key' => 'f1' ],
+			[ 'name' => 'date', 'key' => 'f2' ],
+		] );
+
+		$wpdb           = new class() {
+			public string $postmeta = 'wp_postmeta';
+			public string $posts    = 'wp_posts';
+			public string $sql      = '';
+
+			/** @param array<int, mixed> $args */
+			public function prepare( string $query, array $args ): string {
+				$i = 0;
+				return $this->sql = (string) preg_replace_callback(
+					'/%[sd]/',
+					static function ( array $m ) use ( &$i, $args ): string {
+						$value = $args[ $i++ ] ?? '<UNBOUND>';
+						return '%d' === $m[0] ? (string) (int) $value . ( is_int( $value ) ? '' : '<NOT-INT:' . $value . '>' ) : "'" . $value . "'";
+					},
+					$query
+				);
+			}
+
+			/** @return list<string> */
+			public function get_col( string $sql ): array {
+				return [];
+			}
+		};
+		$GLOBALS['wpdb'] = $wpdb;
+
+		( new KeyRows() )->candidatePostIds( [ 'page' ], 17485, 200 );
+
+		$sql = (string) preg_replace( '/\s+/', ' ', $wpdb->sql );
+		$this->assertStringContainsString( 'm.post_id > 17485 ', $sql );
+		$this->assertStringContainsString( "m.meta_key IN ( 'address', 'date' )", $sql );
+		$this->assertStringContainsString( 'LIMIT 200', $sql );
+		$this->assertStringNotContainsString( '<NOT-INT', $sql );
+
+		unset( $GLOBALS['wpdb'] );
+	}
+
 	public function test_field_keys_come_from_the_groups_that_match_the_post(): void {
 		Functions\expect( 'acf_get_field_groups' )->once()->with( [ 'post_id' => 42 ] )->andReturn( [ [ 'key' => 'group_review' ] ] );
 		Functions\when( 'acf_get_fields' )->justReturn( [
