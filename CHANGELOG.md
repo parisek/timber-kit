@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- `OriginalImageRescaler::rescale()` answers `no_original` for an ID below 1 and reads nothing. Before, core's
+  `absint()` made an ID of -3 read, and on a real run delete, the journal of post 3 (#289).
 - `KeyRows::candidatePostIds()` passed its arguments to `prepare()` in a different order than the placeholders appear in
   the SQL, so the after id was bound to the first field-name placeholder. Pagination never advanced: `wp timber-kit
   acf-key-rows` looped for ever on a site with 200 or more candidates, and the `acf_key_rows_present` health check

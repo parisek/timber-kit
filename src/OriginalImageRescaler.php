@@ -71,9 +71,9 @@ class OriginalImageRescaler {
 			'reason'   => '',
 		);
 
-		// No post has an ID below 1. The lookups below would find no metadata
-		// and answer `no_original` too; saying so first narrows the type for
-		// the meta writes further down.
+		// No post has an ID below 1, but core does not treat one as "nothing":
+		// the meta functions take absint(), so -3 reads and writes post 3, and
+		// wp_get_attachment_metadata( 0 ) falls back to the global post.
 		if ( $attachment_id < 1 ) {
 			return array_merge( $result, array( 'status' => 'no_original' ) );
 		}

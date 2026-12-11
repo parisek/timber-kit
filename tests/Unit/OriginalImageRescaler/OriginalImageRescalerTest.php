@@ -173,8 +173,10 @@ class OriginalImageRescalerTest extends TestCase {
 	}
 
 	public function test_an_id_below_one_reads_nothing(): void {
-		// Metadata stored under 0 would answer `not_scaled`. No post has that
-		// ID, so the rescaler must not read it at all.
+		// Core does not read an ID below 1 as "nothing": get_post_meta() takes
+		// absint(), so -3 reads post 3, and wp_get_attachment_metadata( 0 )
+		// falls back to the global post. The fixture under 0 stands in for
+		// that other post. The rescaler must read none of it.
 		$this->meta[0]['_wp_attachment_metadata'] = [ 'file' => 'photo-rotated.jpg', 'original_image' => 'photo.jpg' ];
 
 		$this->assertSame( 'no_original', $this->rescaler()->rescale( 0 )['status'] );
