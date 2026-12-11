@@ -20,7 +20,14 @@ parameters:
         - phpstan-stubs/acf.stub
     reportUnmatchedIgnoredErrors: false
     ignoreErrors:
-        - '#Offset .relative. does not exist on array#'
+        # Timber adds `relative` to wp_upload_dir() through its upload_dir filter.
+        # wordpress-stubs 7.2 types the key as optional, so the message changed.
+        - '#Offset .relative. (does|might) not exist on array#'
+        # wordpress-stubs 7.2 types the gettext arguments as literal-string. The
+        # kit passes strings through on purpose: the Twig __()/_x()/_n()/_nx()
+        # helpers, menu and block-category labels from the theme, and the
+        # theme's own text domain. Extraction runs on the theme, not here.
+        - '#Parameter \#\d+ \$\w+ of function (__|_x|_n|_nx) expects literal-string, string given#'
         - '#Access to an undefined property Timber\\Term::#'
         - '#Call to static method .* on an unknown class Timber#'
         # WP-CLI is a separate package, not in the WordPress stubs (cf. Timber above).

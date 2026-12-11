@@ -172,6 +172,15 @@ class OriginalImageRescalerTest extends TestCase {
 		$this->assertSame( 'no_original', $this->rescaler()->rescale( 7 )['status'] );
 	}
 
+	public function test_an_id_below_one_reads_nothing(): void {
+		// Metadata stored under 0 would answer `not_scaled`. No post has that
+		// ID, so the rescaler must not read it at all.
+		$this->meta[0]['_wp_attachment_metadata'] = [ 'file' => 'photo-rotated.jpg', 'original_image' => 'photo.jpg' ];
+
+		$this->assertSame( 'no_original', $this->rescaler()->rescale( 0 )['status'] );
+		$this->assertSame( 'no_original', $this->rescaler()->rescale( -3 )['status'] );
+	}
+
 	public function test_reports_missing_when_original_was_pruned(): void {
 		$this->scaledAttachment( 7, 3417, 4000 );
 		unlink( $this->uploads . '/photo.png' );

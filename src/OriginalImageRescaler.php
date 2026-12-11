@@ -71,6 +71,13 @@ class OriginalImageRescaler {
 			'reason'   => '',
 		);
 
+		// No post has an ID below 1. The lookups below would find no metadata
+		// and answer `no_original` too; saying so first narrows the type for
+		// the meta writes further down.
+		if ( $attachment_id < 1 ) {
+			return array_merge( $result, array( 'status' => 'no_original' ) );
+		}
+
 		$pending = get_post_meta( $attachment_id, self::JOURNAL_KEY, true );
 		if ( is_array( $pending ) && ! empty( $pending['rows'] ) ) {
 			if ( $dry_run ) {
@@ -297,6 +304,7 @@ class OriginalImageRescaler {
 	 * stay on disk. Core names them from the original, so a later run that
 	 * succeeds writes over them.
 	 *
+	 * @param positive-int         $attachment_id
 	 * @param array<string, mixed> $journal
 	 * @return string|null Why recovery was refused, or null once it is done.
 	 */
