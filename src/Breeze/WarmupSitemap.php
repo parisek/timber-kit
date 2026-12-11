@@ -81,6 +81,15 @@ final class WarmupSitemap {
 	/** @var string Action Scheduler hook the tail drain ticks on. */
 	public const TAIL_HOOK = 'timber_kit_breeze_warmup_tail_tick';
 
+	/**
+	 * Breeze's preloader. Every Breeze release that ships it (2.6.0 and later)
+	 * declares it in `Breeze\Cache`; there is no global alias.
+	 */
+	private const PRELOADER_CLASS = 'Breeze\\Cache\\Breeze_Cache_Preloader';
+
+	/** @var string The class the tail tick dispatches through; a seam for tests. */
+	private static string $preloader_class = self::PRELOADER_CLASS;
+
 	/** @var int Seconds between tail ticks. Fixed, not configurable: the batch size is the knob. */
 	public const TAIL_INTERVAL = 300;
 
@@ -501,11 +510,22 @@ final class WarmupSitemap {
 			return;
 		}
 
+		$preloader = self::$preloader_class;
+		if ( ! is_callable( array( $preloader, 'preload_url' ) ) ) {
+			// Breeze inactive, or its API moved. Dispatching nothing is not
+			// progress, so the cursor stays; and a tick that cannot succeed
+			// would repeat every five minutes, so the chain ends here. The
+			// next purge starts it again.
+			error_log( sprintf( 'timber-kit: Breeze warmup tail stopped, %s::preload_url() is not available.', $preloader ) );
+
+			return;
+		}
+
 		foreach ( $batch as $url ) {
 			// Breeze's own primitive: it carries the local-URL check, the
 			// circuit breaker and the fire-and-forget fetch. It returns void,
 			// so the cursor counts dispatches, not confirmed warms.
-			\Breeze_Cache_Preloader::preload_url( $url );
+			call_user_func( array( $preloader, 'preload_url' ), $url );
 		}
 
 		TailStore::advanceCursor( $cursor, $index + count( $batch ), $tail['hash'] );
@@ -1365,5 +1385,20 @@ final class WarmupSitemap {
 		self::$weights          = null;
 		self::$tail_enabled     = false;
 		self::$tail_batch       = 100;
+		self::$preloader_class  = self::PRELOADER_CLASS;
+	}
+
+	/**
+	 * Point the tail tick at another preloader class. Test-only seam: a
+	 * declared class cannot be undeclared, so this is how a test reaches the
+	 * "Breeze is not there" branch.
+	 *
+	 * @internal
+	 *
+	 * @param string $class_name Fully qualified class name.
+	 * @return void
+	 */
+	public static function set_preloader_class_for_tests( string $class_name ): void {
+		self::$preloader_class = $class_name;
 	}
 }
