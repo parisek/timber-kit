@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.73.3] - 2026-12-11
+
 ### Fixed
 
 - The Breeze warmup tail (`$breeze_warmup_tail`) never warmed a URL. Each tick called the global
