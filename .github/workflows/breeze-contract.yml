@@ -1,0 +1,46 @@
+name: Breeze contract
+
+# Checks the Breeze symbols the kit uses against the real plugin from
+# wordpress.org. The unit suite uses stubs, and a stub can share the code's
+# mistake (#291). The weekly run catches a Breeze rename before a release does.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  breeze:
+    name: Breeze ${{ matrix.breeze }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # 2.6.0 is the first release with the preloader the warmup tail uses.
+        breeze: ['2.6.0', 'latest-stable']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3'
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - name: Download Breeze
+        env:
+          BREEZE: ${{ matrix.breeze }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/breeze.zip" "https://downloads.wordpress.org/plugin/breeze.${BREEZE}.zip"
+          unzip -q "$RUNNER_TEMP/breeze.zip" -d "$RUNNER_TEMP/breeze-plugin"
+          grep -m1 -i '^ \* Version:' "$RUNNER_TEMP/breeze-plugin/breeze/breeze.php"
+      - name: Contract test
+        env:
+          TIMBERKIT_BREEZE_DIR: ${{ runner.temp }}/breeze-plugin/breeze
+          TIMBERKIT_REQUIRE_BREEZE: '1'
+        run: vendor/bin/phpunit tests/Unit/Breeze/BreezeContractTest.php
