@@ -62,11 +62,14 @@ if ( null !== $timberkit_reason ) {
 	return;
 }
 
-foreach ( array( 'themes', 'uploads', 'languages' ) as $timberkit_dir ) {
+// The kit reads its theme's templates/ directory on acf/init and fails without it.
+foreach ( array( 'themes/default/templates', 'uploads', 'languages' ) as $timberkit_dir ) {
 	if ( ! is_dir( WP_CONTENT_DIR . '/' . $timberkit_dir ) ) {
 		mkdir( WP_CONTENT_DIR . '/' . $timberkit_dir, 0777, true );
 	}
 }
+file_put_contents( WP_CONTENT_DIR . '/themes/default/style.css', "/*\nTheme Name: Timber Kit test theme\n*/\n" );
+touch( WP_CONTENT_DIR . '/themes/default/index.php' );
 @unlink( WP_DEBUG_LOG );
 
 $timberkit_core = (string) getenv( 'WP_PHPUNIT__DIR' );
