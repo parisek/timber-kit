@@ -68,7 +68,7 @@ foreach ( array( 'themes/default/templates', 'uploads', 'languages' ) as $timber
 		mkdir( WP_CONTENT_DIR . '/' . $timberkit_dir, 0777, true );
 	}
 }
-file_put_contents( WP_CONTENT_DIR . '/themes/default/style.css', "/*\nTheme Name: Timber Kit test theme\n*/\n" );
+file_put_contents( WP_CONTENT_DIR . '/themes/default/style.css', "/*\nTheme Name: Timber Kit test theme\nText Domain: timber-kit-test\n*/\n" );
 touch( WP_CONTENT_DIR . '/themes/default/index.php' );
 @unlink( WP_DEBUG_LOG );
 
@@ -76,6 +76,8 @@ $timberkit_core = (string) getenv( 'WP_PHPUNIT__DIR' );
 foreach ( array(
 	array( $timberkit_core . '/includes/install.php', $timberkit_core . '/wp-tests-config.php', 'no_ms_tests', 'no_core_tests' ),
 	array( __DIR__ . '/install-wpml.php' ),
+	// String Translation finishes its own setup on the first admin request. Until then it loads no translation files.
+	array( __DIR__ . '/Support/admin-request.php', '', '0', '0' ),
 ) as $timberkit_command ) {
 	exec( implode( ' ', array_map( 'escapeshellarg', array( PHP_BINARY, ...$timberkit_command ) ) ) . ' 2>&1', $timberkit_output, $timberkit_exit );
 	if ( 0 !== $timberkit_exit ) {
