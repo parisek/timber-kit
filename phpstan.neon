@@ -39,6 +39,8 @@ parameters:
         # Breeze_Cache_Preloader is the Breeze plugin's class, not a dependency
         # of this package (cf. WP-CLI and Timber above).
         - '#Call to static method .* on an unknown class Breeze_Cache_Preloader#'
+        # WPML 5.4+ class, guarded by class_exists() (cf. Breeze above).
+        - '#Call to static method .* on an unknown class WPML_Menu_Sync_Store#'
         # wp_get_attachment_metadata stub shape omits original_image; presence is
         # guarded by `! empty( $metadata['original_image'] )` before the unset.
         -

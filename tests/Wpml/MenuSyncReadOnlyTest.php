@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Wpml;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Tests\Wpml\Support\KnownKitDefect;
 use Tests\Wpml\Support\PluginCopy;
 
 /**
@@ -17,14 +17,15 @@ use Tests\Wpml\Support\PluginCopy;
  */
 class MenuSyncReadOnlyTest extends TestCase {
 
-	use KnownKitDefect;
-
 	private const SYNC_SCREEN = 'page=sitepress-multilingual-cms/menu/menu-sync/menus-sync.php';
 	private const MENUS_TAB   = 'page=tm/menu/main.php&tab=menus';
+	private const NO_TAB      = 'page=tm/menu/main.php';
 
 	private int $menu_id = 0;
 
 	private int $broken_item = 0;
+
+	private int $sync_only_user = 0;
 
 	protected function setUp(): void {
 		if ( defined( 'TIMBERKIT_INTEGRATION_SKIP' ) ) {
@@ -57,6 +58,10 @@ class MenuSyncReadOnlyTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		if ( $this->sync_only_user > 0 ) {
+			require_once ABSPATH . 'wp-admin/includes/user.php';
+			wp_delete_user( $this->sync_only_user );
+		}
 		if ( $this->menu_id > 0 ) {
 			// The control case detaches the item, so deleting the menu does not find it.
 			wp_delete_post( $this->broken_item, true );
@@ -103,7 +108,7 @@ class MenuSyncReadOnlyTest extends TestCase {
 	public function test_control_only_wpml5_writes_when_the_menus_tab_renders(): void {
 		$this->request( self::MENUS_TAB, false, true );
 
-		self::assertSame( 'wpml6' === PluginCopy::fromEnvironment()->profile(), $this->brokenItemIsInTheMenu() );
+		self::assertSame( $this->isWpml6(), $this->brokenItemIsInTheMenu() );
 	}
 
 	public function test_guard_covers_the_menus_tab(): void {
@@ -111,20 +116,103 @@ class MenuSyncReadOnlyTest extends TestCase {
 
 		$result = $this->request( self::MENUS_TAB, true, true );
 
-		self::assertNull( $result['redirect'] );
+		$this->assertTabIsGuarded( $result );
+		self::assertSame( $before, $this->snapshot() );
+	}
+
+	/**
+	 * Without the Dashboard tab, WPML opens Menus when the address names no tab.
+	 * That is so for a user who holds only the Menus Sync capability, and on a
+	 * Blog licence.
+	 */
+	public function test_control_only_wpml5_writes_when_the_page_opens_on_the_menus_tab(): void {
+		$this->request( self::NO_TAB, false, true, $this->syncOnlyUser() );
+
+		self::assertSame( $this->isWpml6(), $this->brokenItemIsInTheMenu() );
+	}
+
+	public function test_guard_covers_the_page_that_opens_on_the_menus_tab(): void {
+		$user   = $this->syncOnlyUser();
+		$before = $this->snapshot();
+
+		$result = $this->request( self::NO_TAB, true, true, $user );
+
+		$this->assertTabIsGuarded( $result );
+		self::assertSame( $before, $this->snapshot() );
+	}
+
+	public function test_guard_leaves_the_dashboard_tab_alone(): void {
+		$result = $this->request( self::NO_TAB, true, true );
+
+		self::assertNull( $result['died'] );
 		self::assertGreaterThan( 0, $result['html_bytes'], 'the page did not render' );
-		$this->knownKitDefect(
-			'MenuSyncReadOnly does not know the Menus tab (page=tm/menu/main.php&tab=menus), so WPML 5.4 repairs menus on a page load again.',
-			array( 'wpml5' ),
-			fn() => self::assertSame( $before, $this->snapshot() )
+		self::assertSame( '1', $result['autocommit_render'] );
+	}
+
+	/**
+	 * WPML keeps the preview tree in a transient. Without it, the Sync request,
+	 * which has no guard, builds the tree again and repairs the menus.
+	 */
+	#[DataProvider( 'previewProvider' )]
+	public function test_guard_keeps_the_preview_for_the_sync_request( string $query, bool $render ): void {
+		if ( self::MENUS_TAB === $query && $this->isWpml6() ) {
+			self::markTestSkipped( 'WPML 6 builds no preview on this tab' );
+		}
+		delete_transient( 'wpml_menu_sync_menu_1' );
+
+		$this->request( $query, true, $render );
+
+		wp_cache_flush();
+		$tree = get_transient( 'wpml_menu_sync_menu_1' );
+		self::assertIsArray( $tree, 'the rollback took the preview with it' );
+		self::assertArrayHasKey( $this->menu_id, $tree );
+	}
+
+	/**
+	 * @return array<string, array{string, bool}>
+	 */
+	public static function previewProvider(): array {
+		return array(
+			'old address' => array( self::SYNC_SCREEN, false ),
+			'Menus tab'   => array( self::MENUS_TAB, true ),
 		);
 	}
 
 	/**
-	 * @return array{redirect: string|null, died: string|null, init_done: bool, autocommit: string|null, html_bytes: int, autocommit_after: string|null}
+	 * WPML 6 writes nothing on the tab, so there the guard stays out of the way.
+	 *
+	 * @param array<string, mixed> $result
 	 */
-	private function request( string $query, bool $guard, bool $render = false ): array {
-		$command = array( PHP_BINARY, __DIR__ . '/Support/admin-request.php', $query, $guard ? '1' : '0', $render ? '1' : '0' );
+	private function assertTabIsGuarded( array $result ): void {
+		self::assertNull( $result['redirect'] );
+		self::assertNull( $result['died'], 'the guard blocked the screen instead of protecting it' );
+		self::assertGreaterThan( 0, $result['html_bytes'], 'the page did not render' );
+		self::assertSame( $this->isWpml6() ? '1' : '0', $result['autocommit_render'] );
+		self::assertSame( '1', $result['autocommit_after'], 'the guard did not end its transaction' );
+	}
+
+	private function isWpml6(): bool {
+		return 'wpml6' === PluginCopy::fromEnvironment()->profile();
+	}
+
+	private function syncOnlyUser(): int {
+		$this->sync_only_user = (int) wp_insert_user( array(
+			'user_login' => 'sync-only',
+			'user_pass'  => wp_generate_password(),
+			'role'       => 'editor',
+		) );
+		$user = new \WP_User( $this->sync_only_user );
+		$user->add_cap( 'translate' );
+		$user->add_cap( 'wpml_manage_wp_menus_sync' );
+
+		return $this->sync_only_user;
+	}
+
+	/**
+	 * @return array{redirect: string|null, died: string|null, init_done: bool, autocommit: string|null, html_bytes: int, autocommit_render: string|null, autocommit_after: string|null}
+	 */
+	private function request( string $query, bool $guard, bool $render = false, int $user = 1 ): array {
+		$command = array( PHP_BINARY, __DIR__ . '/Support/admin-request.php', $query, $guard ? '1' : '0', $render ? '1' : '0', (string) $user );
 		exec( implode( ' ', array_map( 'escapeshellarg', $command ) ) . ' 2>&1', $output, $exit );
 
 		$result = preg_match( '/^RESULT (\{.*\})$/m', implode( "\n", $output ), $m ) ? json_decode( $m[1], true ) : null;

@@ -186,6 +186,46 @@ class MenuSyncReadOnlyTest extends TestCase {
 
 	#[RunInSeparateProcess]
 	#[PreserveGlobalState( false )]
+	public function test_register_waits_for_the_tab_on_the_translations_page(): void {
+		define( 'ICL_SITEPRESS_VERSION', '5.4.2' );
+		$this->stubRequest();
+		$_GET['page']    = 'tm/menu/main.php';
+		$GLOBALS['wpdb'] = $this->stubWpdb();
+		$hooks           = [];
+		Functions\when( 'add_action' )->alias( function ( $hook, $callback, $priority = 10 ) use ( &$hooks ) {
+			$hooks[] = [ $hook, $callback[1], $priority ];
+		} );
+
+		MenuSyncReadOnly::register();
+
+		// WPML puts the old address into `page` on priority 0 of the same hook.
+		$this->assertSame( [ [ 'admin_enqueue_scripts', 'beginOnMenusTab', 1 ] ], $hooks );
+	}
+
+	/**
+	 * @return array<string, array{string, bool}>
+	 */
+	public static function tabProvider(): array {
+		return [
+			'WPML announces the Menus tab' => [ self::PAGE, true ],
+			'another tab'                  => [ 'tm/menu/main.php', false ],
+		];
+	}
+
+	#[DataProvider( 'tabProvider' )]
+	public function test_begins_only_on_the_menus_tab( string $page, bool $expected ): void {
+		$this->stubRequest();
+		$_GET['page'] = $page;
+		$db           = $this->stubWpdb( $this->rows( self::ALL_TABLES ) );
+		Functions\when( 'add_action' )->justReturn( true );
+
+		( new MenuSyncReadOnly( $db ) )->beginOnMenusTab();
+
+		$this->assertSame( $expected, in_array( 'SET autocommit = 0', $db->queries, true ) );
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
 	public function test_register_matches_the_folder_in_icl_plugin_folder(): void {
 		define( 'ICL_SITEPRESS_VERSION', '4.9.7' );
 		define( 'ICL_PLUGIN_FOLDER', 'wpml' );

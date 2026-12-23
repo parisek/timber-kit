@@ -5,10 +5,11 @@
  * WPML and the kit's guard both act while `init` runs, and the guard ends the
  * request with a ROLLBACK, so neither can run inside the PHPUnit process.
  *
- * Arguments: <query string> <guard 0|1> <render the page 0|1>
+ * Arguments: <query string> <guard 0|1> <render the page 0|1> <user ID>
  * The last output line is `RESULT ` and a JSON object: redirect, died,
  * init_done (init ran past WPML's priority 20), autocommit at that point,
- * html_bytes, the size of the rendered page, and autocommit_after, autocommit
+ * html_bytes, the size of the rendered page, autocommit_render, autocommit
+ * once the page rendered, and autocommit_after, autocommit
  * once every WordPress `shutdown` action ran. MariaDB discards an open
  * transaction when the process ends, so only autocommit_after shows that the
  * kit itself rolled back.
@@ -16,7 +17,7 @@
 
 declare(strict_types=1);
 
-[ , $timberkit_query, $timberkit_guard, $timberkit_render ] = $argv;
+[ , $timberkit_query, $timberkit_guard, $timberkit_render, $timberkit_user ] = $argv;
 
 parse_str( $timberkit_query, $_GET );
 $_REQUEST = $_GET;
@@ -35,12 +36,13 @@ require dirname( __DIR__ ) . '/wp-tests-config.php';
 require_once getenv( 'WP_PHPUNIT__DIR' ) . '/includes/functions.php';
 
 $timberkit_result = array(
-	'redirect'         => null,
-	'died'             => null,
-	'init_done'        => false,
-	'autocommit'       => null,
-	'html_bytes'       => 0,
-	'autocommit_after' => null,
+	'redirect'          => null,
+	'died'              => null,
+	'init_done'         => false,
+	'autocommit'        => null,
+	'html_bytes'        => 0,
+	'autocommit_render' => null,
+	'autocommit_after'  => null,
 );
 
 // PHP runs this also after exit(). WordPress registers its own shutdown later. A function
@@ -54,7 +56,7 @@ tests_add_filter( 'shutdown', static function () use ( &$timberkit_result ): voi
 	$timberkit_result['autocommit_after'] = (string) $GLOBALS['wpdb']->get_var( 'SELECT @@autocommit' );
 }, PHP_INT_MAX );
 
-tests_add_filter( 'determine_current_user', static fn(): int => 1, 99 );
+tests_add_filter( 'determine_current_user', static fn(): int => (int) $timberkit_user, 99 );
 tests_add_filter( 'wp_redirect', static function ( string $location ) use ( &$timberkit_result ): bool {
 	$timberkit_result['redirect'] = $location;
 	return false;
@@ -97,5 +99,8 @@ $hook_suffix = (string) get_plugin_page_hook( $plugin_page, $pagenow );
 set_current_screen();
 do_action( "load-$hook_suffix" );
 ob_start();
+do_action( 'admin_enqueue_scripts', $hook_suffix ); // From wp-admin/admin-header.php.
+$timberkit_head = ob_get_length();
 do_action( $hook_suffix );
-$timberkit_result['html_bytes'] = strlen( (string) ob_get_clean() );
+$timberkit_result['html_bytes']        = strlen( (string) ob_get_clean() ) - (int) $timberkit_head;
+$timberkit_result['autocommit_render'] = (string) $GLOBALS['wpdb']->get_var( 'SELECT @@autocommit' );
