@@ -7,8 +7,11 @@
  *
  * Arguments: <query string> <guard 0|1> <render the page 0|1>
  * The last output line is `RESULT ` and a JSON object: redirect, died,
- * init_done (init ran past WPML's priority 20), autocommit at that point, and
- * html_bytes, the size of the rendered page.
+ * init_done (init ran past WPML's priority 20), autocommit at that point,
+ * html_bytes, the size of the rendered page, and autocommit_after, autocommit
+ * once every WordPress `shutdown` action ran. MariaDB discards an open
+ * transaction when the process ends, so only autocommit_after shows that the
+ * kit itself rolled back.
  */
 
 declare(strict_types=1);
@@ -32,17 +35,24 @@ require dirname( __DIR__ ) . '/wp-tests-config.php';
 require_once getenv( 'WP_PHPUNIT__DIR' ) . '/includes/functions.php';
 
 $timberkit_result = array(
-	'redirect'   => null,
-	'died'       => null,
-	'init_done'  => false,
-	'autocommit' => null,
-	'html_bytes' => 0,
+	'redirect'         => null,
+	'died'             => null,
+	'init_done'        => false,
+	'autocommit'       => null,
+	'html_bytes'       => 0,
+	'autocommit_after' => null,
 );
 
-// PHP runs this also after exit(). WordPress registers its own shutdown later, so it runs after this one.
+// PHP runs this also after exit(). WordPress registers its own shutdown later. A function
+// registered while shutdown runs goes to the end of the queue, so the result prints after WordPress.
 register_shutdown_function( static function () use ( &$timberkit_result ): void {
-	echo PHP_EOL . 'RESULT ' . json_encode( $timberkit_result ) . PHP_EOL;
+	register_shutdown_function( static function () use ( &$timberkit_result ): void {
+		echo PHP_EOL . 'RESULT ' . json_encode( $timberkit_result ) . PHP_EOL;
+	} );
 } );
+tests_add_filter( 'shutdown', static function () use ( &$timberkit_result ): void {
+	$timberkit_result['autocommit_after'] = (string) $GLOBALS['wpdb']->get_var( 'SELECT @@autocommit' );
+}, PHP_INT_MAX );
 
 tests_add_filter( 'determine_current_user', static fn(): int => 1, 99 );
 tests_add_filter( 'wp_redirect', static function ( string $location ) use ( &$timberkit_result ): bool {

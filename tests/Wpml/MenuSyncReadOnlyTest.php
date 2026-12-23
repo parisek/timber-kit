@@ -80,6 +80,7 @@ class MenuSyncReadOnlyTest extends TestCase {
 
 		self::assertNull( $result['died'], 'the guard blocked the screen instead of protecting it' );
 		self::assertSame( '0', $result['autocommit'], 'the guard did not run' );
+		self::assertSame( '1', $result['autocommit_after'], 'the guard did not end its transaction' );
 		self::assertSame( $before, $this->snapshot() );
 	}
 
@@ -89,6 +90,8 @@ class MenuSyncReadOnlyTest extends TestCase {
 		$result = $this->request( self::SYNC_SCREEN, true, true );
 
 		self::assertStringContainsString( 'tab=menus', (string) $result['redirect'] );
+		self::assertSame( '0', $result['autocommit'], 'the guard did not run' );
+		self::assertSame( '1', $result['autocommit_after'], 'the guard did not end its transaction' );
 		self::assertSame( $before, $this->snapshot() );
 	}
 
@@ -118,7 +121,7 @@ class MenuSyncReadOnlyTest extends TestCase {
 	}
 
 	/**
-	 * @return array{redirect: string|null, died: string|null, init_done: bool, autocommit: string|null, html_bytes: int}
+	 * @return array{redirect: string|null, died: string|null, init_done: bool, autocommit: string|null, html_bytes: int, autocommit_after: string|null}
 	 */
 	private function request( string $query, bool $guard, bool $render = false ): array {
 		$command = array( PHP_BINARY, __DIR__ . '/Support/admin-request.php', $query, $guard ? '1' : '0', $render ? '1' : '0' );

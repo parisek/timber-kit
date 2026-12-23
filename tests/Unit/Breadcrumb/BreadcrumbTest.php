@@ -542,7 +542,7 @@ final class BreadcrumbTest extends BreadcrumbTestCase {
 		Functions\expect( 'get_nav_menu_locations' )->once()->andReturn( [] );
 		Functions\expect( 'wp_get_nav_menu_items' )->once()->andReturn( [] );
 		Functions\expect( 'get_queried_object_id' )->andReturn( 70 );
-		FakeWpml::install()->link( 'post_page', [ 'cs' => 70 ] );
+		FakeWpml::install()->link( 'post_project', [ 'cs' => 70 ] );
 
 		// Fallback to ancestors
 		Functions\when( 'get_post' )->justReturn( $post );

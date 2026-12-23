@@ -2440,7 +2440,7 @@ scripts/test-db.sh down                                        # stop the databa
 
 - **Local only.** The plugins are commercial, so CI does not run this suite. The sync script copies them from a local site to `~/.cache/timber-kit/wpml-plugins/`, outside the repository. Never commit the copy.
 - **The database is a throwaway.** `composer test:wpml` starts MariaDB in Docker on `127.0.0.1:33306`, with its data in memory. To use your own server, set the `TIMBERKIT_TEST_DB_*` variables of the integration suite. The run then drops every table with the prefix `wptests_wpml5_` or `wptests_wpml6_`.
-- **No copy or no database, no failure.** The tests are skipped with the command that fixes it. A copy at a version other than the pinned one stops the run.
+- **No plugin copy, no failure.** The tests are skipped with the command that fixes it. A copy at a version other than the pinned one stops the run. So does a missing Docker, unless `TIMBERKIT_TEST_DB_HOST` is set.
 - **CI holds the unit suite's fake to a contract.** `tests/Support/Wpml/WpmlContract.php` runs against real WPML here and against `FakeWpml` in the unit suite.
 
 Rationale: [ADR 0012](docs/adr/0012-wpml-test-tier.md).

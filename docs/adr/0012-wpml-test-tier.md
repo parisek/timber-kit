@@ -44,7 +44,12 @@ Rejected alternatives:
   `CONTRIBUTING.md` say so.
 - A new WPML release needs a new pin and a run. Until then the suite proves
   nothing about it.
-- The fake covers only what the contract asserts. A new WPML hook in `src/` needs
-  a case in the contract or a test in `tests/Wpml/`.
+- The contract covers the post, language and URL calls it lists. Taxonomies and a
+  domain per language are not in it. A new WPML hook in `src/` needs a case in
+  the contract or a test in `tests/Wpml/`.
+- A green run is not full coverage. These calls have no test against real WPML:
+  `icl_register_string`, `icl_t`, `$sitepress->language_url()`,
+  `get_translatable_documents()`, `wpml_user_can_translate` and the removal of
+  the generator tag.
 - The first runs found a defect: the menu guard does not cover the Menus tab of
   WPML 5.4 (see the note in [ADR 0009](0009-wpml-menu-sync-read-only.md)).

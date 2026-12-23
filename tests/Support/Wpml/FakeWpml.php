@@ -11,8 +11,9 @@ use Brain\Monkey\Filters;
  * WPML for the unit suite: languages and translation groups in memory, behind
  * the public hooks the kit uses.
  *
- * {@see WpmlContract} holds it to the answers of real WPML. A behaviour that is
- * not in the contract is not in here either: add it to the contract first.
+ * {@see WpmlContract} holds it to the answers of real WPML, for the calls listed
+ * there. Taxonomies are not in the contract. Before a test relies on any other
+ * answer, add that answer to the contract.
  */
 final class FakeWpml {
 
@@ -54,8 +55,8 @@ final class FakeWpml {
 			'wpml_default_language'         => fn(): string => $fake->default,
 			'wpml_object_id'                => fn( $id, string $type = 'post', bool $original = false, ?string $language = null ): ?int => $fake->objectId( (int) $id, $type, $original, $language ),
 			'wpml_element_trid'             => fn( $empty, $id, string $type = 'post_post' ): ?string => $fake->trid( (int) $id, $type ),
-			'wpml_get_element_translations' => fn( $empty, $trid, string $type = 'post_post' ): array => $fake->translations( (int) $trid, $type ),
-			'wpml_post_language_details'    => fn( $empty, $id = 0 ): array => $fake->postLanguage( (int) $id ),
+			'wpml_get_element_translations' => fn( $empty, $trid ): array => $fake->translations( (int) $trid ),
+			'wpml_post_language_details'    => fn( $empty, $id = 0 ): array|\WP_Error => $fake->postLanguage( (int) $id ),
 		) as $hook => $answer ) {
 			Filters\expectApplied( $hook )->zeroOrMoreTimes()->andReturnUsing( $answer );
 		}
@@ -84,8 +85,13 @@ final class FakeWpml {
 		return $trid;
 	}
 
+	/**
+	 * An inactive language changes nothing, as in WPML.
+	 */
 	public function switchTo( string $language ): void {
-		$this->current = $language;
+		if ( in_array( $language, $this->languages, true ) ) {
+			$this->current = $language;
+		}
 	}
 
 	/**
@@ -107,15 +113,43 @@ final class FakeWpml {
 	}
 
 	private function objectId( int $id, string $type, bool $original, ?string $language ): ?int {
-		$trid = $this->trid( $id, "post_$type" ) ?? $this->trid( $id, "tax_$type" );
+		if ( 0 === $id ) {
+			return null;
+		}
+		if ( ! $this->isKnown( $type ) ) {
+			return $id;
+		}
+
+		$trid = $this->trid( $id, $this->isTaxonomy( $type ) ? "tax_$type" : "post_$type" );
 		$ids  = null === $trid ? array() : $this->groups[ (int) $trid ]['ids'];
 
 		return $ids[ $language ?? $this->current ] ?? ( $original ? $id : null );
 	}
 
+	/**
+	 * WPML hands back the id of a type that is not registered. The fake knows
+	 * core's types and the types of its groups.
+	 */
+	private function isKnown( string $type ): bool {
+		return in_array( $type, array( 'any', 'post', 'page', 'attachment', 'category', 'post_tag', 'nav_menu' ), true )
+			|| in_array( "post_$type", array_column( $this->groups, 'type' ), true )
+			|| $this->isTaxonomy( $type );
+	}
+
+	private function isTaxonomy( string $type ): bool {
+		return in_array( $type, array( 'category', 'post_tag', 'nav_menu' ), true )
+			|| in_array( "tax_$type", array_column( $this->groups, 'type' ), true );
+	}
+
+	/**
+	 * Post ids are unique across post types, so WPML finds a post under any of
+	 * them. A term is found under its own taxonomy only.
+	 */
 	private function trid( int $id, string $type ): ?string {
+		$is_post = str_starts_with( $type, 'post_' );
 		foreach ( $this->groups as $trid => $group ) {
-			if ( $group['type'] === $type && in_array( $id, $group['ids'], true ) ) {
+			$matches = $is_post ? str_starts_with( $group['type'], 'post_' ) : $group['type'] === $type;
+			if ( $matches && in_array( $id, $group['ids'], true ) ) {
 				return (string) $trid;
 			}
 		}
@@ -126,12 +160,8 @@ final class FakeWpml {
 	/**
 	 * @return array<string, object>
 	 */
-	private function translations( int $trid, string $type ): array {
-		$group = $this->groups[ $trid ] ?? null;
-		if ( null === $group || $group['type'] !== $type ) {
-			return array();
-		}
-
+	private function translations( int $trid ): array {
+		$group        = $this->groups[ $trid ] ?? array( 'type' => '', 'ids' => array() );
 		$translations = array();
 		foreach ( $group['ids'] as $language => $id ) {
 			$is_source                 = $language === $this->default;
@@ -140,7 +170,7 @@ final class FakeWpml {
 				'language_code'        => $language,
 				'element_id'           => (string) $id,
 				'source_language_code' => $is_source ? null : $this->default,
-				'element_type'         => $type,
+				'element_type'         => $group['type'],
 				'original'             => $is_source ? '1' : '0',
 			);
 		}
@@ -149,14 +179,18 @@ final class FakeWpml {
 	}
 
 	/**
-	 * @return array{language_code: string|null, different_language: bool}
+	 * @return array{language_code: string, different_language: bool}|\WP_Error
 	 */
-	private function postLanguage( int $id ): array {
+	private function postLanguage( int $id ): array|\WP_Error {
 		$found = null;
 		foreach ( $this->groups as $group ) {
 			if ( str_starts_with( $group['type'], 'post_' ) ) {
 				$found ??= array_search( $id, $group['ids'], true ) ?: null;
 			}
+		}
+
+		if ( null === $found ) {
+			return new \WP_Error( 'missing_id', 'Missing post ID' );
 		}
 
 		return array(
