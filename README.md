@@ -2396,6 +2396,7 @@ ddev exec "composer test"           # Unit suite (Brain\Monkey, fast — default
 ddev exec "composer test:property"  # Eris property suite (invariant-based)
 ddev exec "composer test:all"       # both suites
 composer test:integration          # real WordPress + database, see below
+composer test:wpml                 # real WPML 5 and 6, local only, see below
 ddev exec "composer phpstan"
 ```
 
@@ -2417,6 +2418,32 @@ composer test:integration
 - **No database, no failure.** When the variables are missing or the server does not answer, every test is skipped with the reason. `TIMBERKIT_REQUIRE_TEST_DB=1` turns the skip into a failure; CI sets it.
 - **WordPress is pinned.** `wp-phpunit/wp-phpunit` and `roots/wordpress-no-content` are both pinned to `7.1.1` in `composer.json`, so a WordPress release cannot break the suite until both are bumped together.
 - `composer test`, `composer test:all` and `composer check` never run this suite.
+
+### WPML suite
+
+The WPML suite (`tests/Wpml/`, `phpunit.wpml.xml`) runs the kit against real WPML, String Translation, ACFML and ACF Pro. It has two profiles, pinned in `tests/Wpml/plugins.lock`:
+
+| Profile | WPML | String Translation | ACFML | ACF Pro |
+|---|---|---|---|---|
+| `wpml5` | 5.4.2 | 5.4.0 | 5.4.1 | 6.8.13 |
+| `wpml6` | 6.0.1 | 6.0.0 | 6.0.0 | 6.8.13.1 |
+
+WPML 4.9 is not tested.
+
+```bash
+scripts/wpml-plugins-sync.sh wpml6 <site>/wp-content/plugins   # once per profile
+composer test:wpml                                             # both profiles at the same time
+composer test:wpml -- --filter BlockOverrideTest
+TIMBERKIT_WPML_PROFILE=wpml6 composer test:wpml                # one profile
+scripts/test-db.sh down                                        # stop the database
+```
+
+- **Local only.** The plugins are commercial, so CI does not run this suite. The sync script copies them from a local site to `~/.cache/timber-kit/wpml-plugins/`, outside the repository. Never commit the copy.
+- **The database is a throwaway.** `composer test:wpml` starts MariaDB in Docker on `127.0.0.1:33306`, with its data in memory. To use your own server, set the `TIMBERKIT_TEST_DB_*` variables of the integration suite. The run then drops every table with the prefix `wptests_wpml5_` or `wptests_wpml6_`.
+- **No copy or no database, no failure.** The tests are skipped with the command that fixes it. A copy at a version other than the pinned one stops the run.
+- **CI holds the unit suite's fake to a contract.** `tests/Support/Wpml/WpmlContract.php` runs against real WPML here and against `FakeWpml` in the unit suite.
+
+Rationale: [ADR 0012](docs/adr/0012-wpml-test-tier.md).
 
 ## Releasing
 

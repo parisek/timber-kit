@@ -85,6 +85,6 @@
         "test:integration": "vendor/bin/phpunit -c phpunit.integration.xml",
         "test:js": "npm test",
         "test:property": "vendor/bin/phpunit -c phpunit.property.xml",
-        "test:wpml": "vendor/bin/phpunit -c phpunit.wpml.xml"
+        "test:wpml": "scripts/test-wpml.sh"
     }
 }
