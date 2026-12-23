@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  PHPUnit configuration for the WPML test suite only.
+
+  This suite boots real WordPress with real ACF Pro, WPML, String Translation
+  and ACFML from a local copy outside the repository. The plugins are
+  commercial, so the suite never runs in CI. Fill the copy with
+  scripts/wpml-plugins-sync.sh and start the database with
+  scripts/test-db.sh up.
+
+  TIMBERKIT_WPML_PROFILE picks the versions (wpml5 or wpml6, default wpml6).
+-->
+<phpunit
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+	bootstrap="tests/Wpml/bootstrap.php"
+	colors="true"
+	cacheResult="false"
+	beStrictAboutTestsThatDoNotTestAnything="true"
+	failOnWarning="true"
+	displayDetailsOnSkippedTests="true"
+	displayDetailsOnIncompleteTests="true"
+	displayDetailsOnTestsThatTriggerWarnings="true"
+>
+	<testsuites>
+		<testsuite name="Wpml">
+			<directory suffix="Test.php">tests/Wpml</directory>
+		</testsuite>
+	</testsuites>
+</phpunit>

@@ -9,6 +9,7 @@
 /phpunit.xml         export-ignore
 /phpunit.property.xml export-ignore
 /phpunit.integration.xml export-ignore
+/phpunit.wpml.xml    export-ignore
 /phpstan.neon        export-ignore
 /package.json        export-ignore
 /patchwork.json      export-ignore
