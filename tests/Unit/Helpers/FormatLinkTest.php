@@ -6,6 +6,7 @@ namespace Tests\Unit\Helpers;
 
 use Brain\Monkey\Functions;
 use Parisek\TimberKit\Helpers;
+use Tests\Support\Wpml\FakeWpml;
 use Tests\Unit\HelpersTestCase;
 
 class FormatLinkTest extends HelpersTestCase {
@@ -91,13 +92,10 @@ class FormatLinkTest extends HelpersTestCase {
 	public function test_wpml_translation_full_flow(): void {
 		Functions\when( 'url_to_postid' )->justReturn( 10 );
 		Functions\when( 'get_post_type' )->justReturn( 'page' );
-		Functions\when( 'apply_filters' )->alias( function ( $filter, ...$args ) {
-			if ( $filter === 'wpml_object_id' ) {
-				return 20; // translated post ID
-			}
-			return $args[0] ?? null;
-		} );
-		Functions\when( 'get_permalink' )->justReturn( 'https://example.com/cs/stranka' );
+		FakeWpml::install()->link( 'post_page', [ 'cs' => 20, 'en' => 10 ] );
+		Functions\when( 'get_permalink' )->alias(
+			static fn ( int $id ): string => 'https://example.com/' . ( 20 === $id ? 'cs/stranka' : 'not-translated' )
+		);
 
 		$value = [
 			'title'  => 'Link',
@@ -113,13 +111,10 @@ class FormatLinkTest extends HelpersTestCase {
 	public function test_wpml_translation_preserves_query_and_fragment(): void {
 		Functions\when( 'url_to_postid' )->justReturn( 10 );
 		Functions\when( 'get_post_type' )->justReturn( 'page' );
-		Functions\when( 'apply_filters' )->alias( function ( $filter, ...$args ) {
-			if ( $filter === 'wpml_object_id' ) {
-				return 20;
-			}
-			return $args[0] ?? null;
-		} );
-		Functions\when( 'get_permalink' )->justReturn( 'https://example.com/cs/stranka' );
+		FakeWpml::install()->link( 'post_page', [ 'cs' => 20, 'en' => 10 ] );
+		Functions\when( 'get_permalink' )->alias(
+			static fn ( int $id ): string => 'https://example.com/' . ( 20 === $id ? 'cs/stranka' : 'not-translated' )
+		);
 
 		$value = [
 			'title'  => 'Link',
@@ -144,13 +139,10 @@ class FormatLinkTest extends HelpersTestCase {
 		} );
 		Functions\when( 'is_plugin_active' )->justReturn( false );
 		Functions\when( 'get_post_type' )->justReturn( 'page' );
-		Functions\when( 'apply_filters' )->alias( function ( $filter, ...$args ) {
-			if ( $filter === 'wpml_object_id' ) {
-				return 20;
-			}
-			return $args[0] ?? null;
-		} );
-		Functions\when( 'get_permalink' )->justReturn( 'https://example.com/cs/stranka' );
+		FakeWpml::install()->link( 'post_page', [ 'cs' => 20, 'en' => 10 ] );
+		Functions\when( 'get_permalink' )->alias(
+			static fn ( int $id ): string => 'https://example.com/' . ( 20 === $id ? 'cs/stranka' : 'not-translated' )
+		);
 
 		$value = [
 			'title'  => 'Link',
@@ -190,9 +182,7 @@ class FormatLinkTest extends HelpersTestCase {
 			return 42;
 		} );
 		Functions\when( 'get_permalink' )->justReturn( 'https://example.com/cs/stranka/' );
-		Functions\when( 'apply_filters' )->alias( function ( $hook, $value = null ) {
-			return 'wpml_current_language' === $hook ? 'cs' : $value;
-		} );
+		FakeWpml::install( 'cs' );
 
 		$value = [
 			'title'  => 'Link',
@@ -224,9 +214,7 @@ class FormatLinkTest extends HelpersTestCase {
 			$calls++;
 			return 0;
 		} );
-		Functions\when( 'apply_filters' )->alias( function ( $hook, $value = null ) {
-			return 'wpml_current_language' === $hook ? 'cs' : $value;
-		} );
+		FakeWpml::install( 'cs' );
 
 		$value = [
 			'title'  => 'Link',
@@ -247,14 +235,11 @@ class FormatLinkTest extends HelpersTestCase {
 	}
 
 	public function test_same_url_in_two_languages_resolves_separately(): void {
-		$lang = 'cs';
+		$wpml = FakeWpml::install( 'cs' );
 		Functions\when( 'url_to_postid' )->justReturn( 42 );
-		Functions\when( 'apply_filters' )->alias( function ( $hook, $value = null ) use ( &$lang ) {
-			return 'wpml_current_language' === $hook ? $lang : $value;
-		} );
-		Functions\when( 'get_permalink' )->alias( function () use ( &$lang ) {
-			return 'https://example.com/' . $lang . '/stranka/';
-		} );
+		Functions\when( 'get_permalink' )->alias(
+			static fn (): string => 'https://example.com/' . apply_filters( 'wpml_current_language', null ) . '/stranka/'
+		);
 
 		$value = [
 			'title'  => 'Link',
@@ -264,7 +249,7 @@ class FormatLinkTest extends HelpersTestCase {
 		$field = [ 'wpml_cf_preferences' => 2 ];
 
 		$cs = Helpers::formatLink( $value, 1, $field );
-		$lang = 'en';
+		$wpml->switchTo( 'en' );
 		$en = Helpers::formatLink( $value, 1, $field );
 
 		$this->assertSame( 'https://example.com/cs/stranka/', $cs['url'] );
@@ -277,9 +262,7 @@ class FormatLinkTest extends HelpersTestCase {
 			return $blog;
 		} );
 		Functions\when( 'url_to_postid' )->justReturn( 42 );
-		Functions\when( 'apply_filters' )->alias( function ( $hook, $value = null ) {
-			return 'wpml_current_language' === $hook ? 'cs' : $value;
-		} );
+		FakeWpml::install( 'cs' );
 		Functions\when( 'get_permalink' )->alias( function () use ( &$blog ) {
 			return 'https://blog' . $blog . '.example.com/stranka/';
 		} );
@@ -299,9 +282,7 @@ class FormatLinkTest extends HelpersTestCase {
 	public function test_flush_lets_a_changed_permalink_through(): void {
 		$permalink = 'https://example.com/cs/stary-slug/';
 		Functions\when( 'url_to_postid' )->justReturn( 42 );
-		Functions\when( 'apply_filters' )->alias( function ( $hook, $value = null ) {
-			return 'wpml_current_language' === $hook ? 'cs' : $value;
-		} );
+		FakeWpml::install( 'cs' );
 		Functions\when( 'get_permalink' )->alias( function () use ( &$permalink ) {
 			return $permalink;
 		} );
@@ -323,9 +304,7 @@ class FormatLinkTest extends HelpersTestCase {
 
 	public function test_false_permalink_leaves_url_untouched(): void {
 		Functions\when( 'url_to_postid' )->justReturn( 42 );
-		Functions\when( 'apply_filters' )->alias( function ( $hook, $value = null ) {
-			return 'wpml_current_language' === $hook ? 'cs' : $value;
-		} );
+		FakeWpml::install( 'cs' );
 		// get_permalink() returns false for an id it cannot resolve.
 		Functions\when( 'get_permalink' )->justReturn( false );
 

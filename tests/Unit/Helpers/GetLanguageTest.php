@@ -6,6 +6,7 @@ namespace Tests\Unit\Helpers;
 
 use Brain\Monkey\Functions;
 use Parisek\TimberKit\Helpers;
+use Tests\Support\Wpml\FakeWpml;
 use Tests\Unit\HelpersTestCase;
 
 class GetLanguageTest extends HelpersTestCase {
@@ -41,27 +42,14 @@ class GetLanguageTest extends HelpersTestCase {
 	}
 
 	public function test_uses_wpml_current_language_when_set(): void {
-		Functions\when( 'apply_filters' )->alias( function ( $filter, $value ) {
-			if ( $filter === 'wpml_current_language' ) {
-				return 'de';
-			}
-			return $value;
-		} );
+		FakeWpml::install( 'cs', [ 'cs', 'de' ] )->switchTo( 'de' );
 		Functions\when( 'get_locale' )->justReturn( 'en_US' );
 
 		$this->assertSame( 'de', Helpers::getLanguage() );
 	}
 
 	public function test_prefers_per_post_language_over_current(): void {
-		Functions\when( 'apply_filters' )->alias( function ( $filter, $value, $post_id = null ) {
-			if ( $filter === 'wpml_post_language_details' && $post_id === 42 ) {
-				return [ 'language_code' => 'sk' ];
-			}
-			if ( $filter === 'wpml_current_language' ) {
-				return 'en';
-			}
-			return $value;
-		} );
+		FakeWpml::install( 'en', [ 'en', 'sk' ] )->link( 'post_post', [ 'sk' => 42 ] );
 		Functions\when( 'get_locale' )->justReturn( 'en_US' );
 
 		$post = new \WP_Post( [ 'ID' => 42 ] );
@@ -70,12 +58,7 @@ class GetLanguageTest extends HelpersTestCase {
 	}
 
 	public function test_resolves_int_post_id_via_get_post(): void {
-		Functions\when( 'apply_filters' )->alias( function ( $filter, $value, $post_id = null ) {
-			if ( $filter === 'wpml_post_language_details' && $post_id === 7 ) {
-				return [ 'language_code' => 'pl' ];
-			}
-			return $value;
-		} );
+		FakeWpml::install( 'en', [ 'en', 'pl' ] )->link( 'post_post', [ 'pl' => 7 ] );
 		Functions\when( 'get_post' )->alias( function ( $id ) {
 			return $id === 7 ? new \WP_Post( [ 'ID' => 7 ] ) : null;
 		} );
@@ -85,6 +68,7 @@ class GetLanguageTest extends HelpersTestCase {
 	}
 
 	public function test_lowercases_wpml_per_post_code(): void {
+		// Local mock: an untidy code, to test the kit's own clean-up.
 		Functions\when( 'apply_filters' )->alias( function ( $filter, $value, $post_id = null ) {
 			if ( $filter === 'wpml_post_language_details' ) {
 				return [ 'language_code' => '  PT-BR ' ];
@@ -101,6 +85,7 @@ class GetLanguageTest extends HelpersTestCase {
 	}
 
 	public function test_lowercases_wpml_current_language(): void {
+		// Local mock: an untidy code, to test the kit's own clean-up.
 		Functions\when( 'apply_filters' )->alias( function ( $filter, $value ) {
 			if ( $filter === 'wpml_current_language' ) {
 				return 'DE';
@@ -113,6 +98,7 @@ class GetLanguageTest extends HelpersTestCase {
 	}
 
 	public function test_invalid_wpml_payload_falls_through(): void {
+		// Local mock: WPML answers like this only when it is broken.
 		Functions\when( 'apply_filters' )->alias( function ( $filter, $value ) {
 			if ( $filter === 'wpml_post_language_details' ) {
 				return [ 'language_code' => '' ];
