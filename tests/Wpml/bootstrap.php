@@ -91,7 +91,9 @@ putenv( 'WP_TESTS_SKIP_INSTALL=1' );
 
 require_once $timberkit_core . '/includes/bootstrap.php';
 
-// ACF adds the hooks of this class on first use. WP_UnitTestCase restores the
-// hooks of the first set_up() after every test, so a first use inside a test
-// would leave every later test without block data.
+// Two plugins add hooks on first use, once per process. WP_UnitTestCase restores
+// the hooks of the first set_up() after every test, so a first use inside a test
+// would leave every later test without them: ACF's block data, and the
+// Translation Management part an admin request loads.
 acf_get_instance( 'ACF_Local_Meta' );
+tm_after_load();

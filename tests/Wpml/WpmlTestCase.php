@@ -32,6 +32,7 @@ abstract class WpmlTestCase extends IntegrationTestCase {
 				'post_type'    => $post_type,
 				'post_title'   => "Title $language",
 				'post_content' => $content,
+				'post_excerpt' => '',
 			) );
 			do_action( 'wpml_set_element_language_details', array(
 				'element_id'           => $ids[ $language ],
@@ -44,20 +45,5 @@ abstract class WpmlTestCase extends IntegrationTestCase {
 		}
 
 		return $ids;
-	}
-
-	/**
-	 * Loads WPML Translation Management the way an admin request does.
-	 */
-	protected function loadTranslationManagement(): void {
-		global $sitepress;
-
-		if ( ! defined( 'WPML_TM_VERSION' ) ) {
-			\WPML\Plugins::loadEmbeddedTM( true );
-			wpml_tm_load( $sitepress );
-		}
-		if ( ! has_filter( 'wpml_translation_status' ) ) {
-			tm_after_load();
-		}
 	}
 }

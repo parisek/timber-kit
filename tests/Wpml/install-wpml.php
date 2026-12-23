@@ -52,6 +52,9 @@ $sitepress->set_setting( 'translation-management', array(
 $sitepress->set_setting( 'custom_posts_sync_option', array( 'attachment' => 1 ) + (array) $sitepress->get_setting( 'custom_posts_sync_option', array() ) );
 $sitepress->save_settings();
 
+// Translation Management comes with a CMS or Agency licence, which the test site cannot register.
+\WPML\Setup\Option::setTMAllowed( true );
+
 // Marked active, not activated: the next request loads them as a normal site does.
 update_option( 'active_plugins', array_values( array_unique( array_merge(
 	(array) get_option( 'active_plugins', array() ),
