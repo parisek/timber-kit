@@ -162,5 +162,35 @@ Measured by `tests/Wpml/MenuSyncReadOnlyTest.php` on WPML 5.4.2 and 6.0.1
   to WPML → Translations, tab Menus, but only on `admin_init`, after the writes.
   The guard discards them.
 - The new tab (`page=tm/menu/main.php&tab=menus`) writes while it renders in
-  5.4.2 and does not in 6.0.1. **The guard does not cover this tab.** The test
-  marks it as a known defect.
+  5.4.2 and does not in 6.0.1.
+- WPML opens that tab also when the address names no tab, or a tab the user
+  cannot see, and the Dashboard tab is hidden: for a user with only
+  `wpml_manage_wp_menus_sync`, and on a Blog licence.
+- The preview tree is in a transient in both versions, not in the PHP session.
+  The rollback deleted it. The Sync request then builds a new tree and runs the
+  repairs without the guard.
+
+Decision:
+
+- On `page=tm/menu/main.php` the guard starts on `admin_enqueue_scripts` priority
+  1, and only when `$_GET['page']` holds the old address. WPML 5.4 puts it there
+  on priority 0 when the active tab is Menus. WPML 6.0 does not when the site has
+  menus, so there the guard stays off and does not flush the cache.
+- The guard reads the tree before the `ROLLBACK` and saves it afterwards.
+
+Rejected alternatives:
+
+- **Match `tab=menus` in the address.** It misses the page that opens on Menus by
+  default, and it guards WPML 6.0 for nothing.
+- **Guard the whole Translations page.** It discards what the Dashboard and the
+  other tabs write.
+
+Cost:
+
+- The guard depends on a WPML internal. When a release drops the announcement
+  and still writes, the guard stays off without a warning. `composer test:wpml`
+  shows it once the release is pinned.
+- `admin_enqueue_scripts` runs after the page starts to print. When the guard
+  blocks the tab, WPML does not write, but the status can be 200 instead of 403.
+- `cleanup_broken_page_items()` runs in every Sync request of 5.4.2 and 6.0.1,
+  also with the tree in place. The guard does not cover that request.

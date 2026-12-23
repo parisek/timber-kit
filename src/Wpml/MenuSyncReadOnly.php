@@ -21,6 +21,14 @@ namespace Parisek\TimberKit\Wpml;
  * the next write, so writes after the DDL still roll back. On `shutdown` the
  * guard runs `ROLLBACK` and then `SET autocommit = 1`.
  *
+ * WPML 5.4 moved the screen to WPML → Translations, tab Menus, and repairs the
+ * items while that tab renders. WPML opens the tab also when the address names
+ * no tab and the user or the licence has no Dashboard, so the address does not
+ * tell. WPML itself does: for that tab it puts the old address into
+ * `$_GET['page']` on `admin_enqueue_scripts`, before it renders. The guard
+ * reads it there. WPML 6 writes nothing on the tab and does not announce it, so
+ * the guard stays off.
+ *
  * The guard fails closed. It blocks the screen with `wp_die()` (HTTP 403) when
  * it cannot prove the protection: the `information_schema` query fails, a
  * mandatory table is missing, a table is not InnoDB, autocommit stays on, or
@@ -33,10 +41,11 @@ namespace Parisek\TimberKit\Wpml;
  * database connections (HyperDB, LudicrousDB, a read/write split), writes by
  * shutdown callbacks that run after the rollback, PHP sessions and files.
  *
- * The preview tree that WPML keeps in `$_SESSION['wpml_menu_sync_menu']` comes
- * from the state before the rollback. The Sync request (`admin-ajax.php`,
- * action `icl_msync_confirm`) reuses that tree and is not guarded. So Sync
- * still writes, but it does not apply the repairs of the page load.
+ * The preview tree comes from the state before the rollback. The Sync request
+ * (`admin-ajax.php`, action `icl_msync_confirm`) reuses that tree and is not
+ * guarded. Without the tree it builds a new one and repairs the menus. WPML 4.9
+ * keeps the tree in the PHP session. WPML 5.4 keeps it in a transient, which the
+ * rollback discards, so the guard saves it again.
  *
  * An external object cache is not part of the transaction, so the rollback
  * flushes it. On multisite or a shared Redis, that flush empties the cache of
@@ -53,6 +62,11 @@ final class MenuSyncReadOnly {
 	 * The screen, relative to WPML's `menu/` directory.
 	 */
 	public const PAGE = 'menu-sync/menus-sync.php';
+
+	/**
+	 * WPML → Translations, the page that holds the Menus tab since WPML 5.4.
+	 */
+	public const TRANSLATIONS_PAGE = 'tm/menu/main.php';
 
 	/**
 	 * Tables WPML writes on that screen and that always exist, without the prefix.
@@ -79,16 +93,22 @@ final class MenuSyncReadOnly {
 	}
 
 	/**
-	 * Hooks the guard when the current request is the menu sync screen.
+	 * Hooks the guard when the current request is, or can become, the menu sync screen.
 	 */
 	public static function register(): void {
 		global $wpdb, $wp_filter;
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only routing check.
-		$page   = isset( $_GET['page'] ) && \is_string( $_GET['page'] ) ? sanitize_text_field( wp_unslash( $_GET['page'] ) ) : '';
-		$folder = \defined( 'ICL_PLUGIN_FOLDER' ) ? (string) \constant( 'ICL_PLUGIN_FOLDER' ) : self::DEFAULT_PLUGIN_FOLDER;
+		$wpml_active = \defined( 'ICL_SITEPRESS_VERSION' );
+		$page        = self::requestedPage();
+		$folder      = \defined( 'ICL_PLUGIN_FOLDER' ) ? (string) \constant( 'ICL_PLUGIN_FOLDER' ) : self::DEFAULT_PLUGIN_FOLDER;
 
-		if ( ! self::appliesTo( \defined( 'ICL_SITEPRESS_VERSION' ), is_admin(), $page, $folder ) ) {
+		if ( $wpml_active && is_admin() && self::TRANSLATIONS_PAGE === $page ) {
+			// After WPML's own callback at priority 0, which announces the tab.
+			add_action( 'admin_enqueue_scripts', array( new self( $wpdb ), 'beginOnMenusTab' ), 1 );
+			return;
+		}
+
+		if ( ! self::appliesTo( $wpml_active, is_admin(), $page, $folder ) ) {
 			return;
 		}
 
@@ -143,6 +163,17 @@ final class MenuSyncReadOnly {
 	}
 
 	/**
+	 * Begins when WPML → Translations is about to render the Menus tab.
+	 *
+	 * WPML hard-codes the default folder in the address it announces.
+	 */
+	public function beginOnMenusTab(): void {
+		if ( self::DEFAULT_PLUGIN_FOLDER . '/menu/' . self::PAGE === self::requestedPage() ) {
+			$this->begin();
+		}
+	}
+
+	/**
 	 * Switches autocommit off, or blocks the screen when that is not proven.
 	 */
 	public function begin(): void {
@@ -166,15 +197,22 @@ final class MenuSyncReadOnly {
 	}
 
 	/**
-	 * Discards everything the request wrote through `$wpdb`.
+	 * Discards everything the request wrote through `$wpdb`, except the preview tree.
 	 */
 	public function rollback(): void {
+		$tree = class_exists( \WPML_Menu_Sync_Store::class ) ? \WPML_Menu_Sync_Store::get() : null;
+
 		$this->db->query( 'ROLLBACK' );
 		$this->db->query( 'SET autocommit = 1' );
 
 		// A failed flush leaves rolled-back data in the cache. Log it; an exception at shutdown helps nobody.
-		if ( wp_using_ext_object_cache() && ! wp_cache_flush() ) {
+		// Without an external cache, the flush makes WordPress forget the options it believes are saved.
+		if ( ( null !== $tree || wp_using_ext_object_cache() ) && ! wp_cache_flush() ) {
 			error_log( 'timber-kit MenuSyncReadOnly: wp_cache_flush() failed after the rollback. The object cache can hold rolled-back menu data.' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		}
+
+		if ( null !== $tree ) {
+			\WPML_Menu_Sync_Store::save( $tree );
 		}
 	}
 
@@ -220,6 +258,11 @@ final class MenuSyncReadOnly {
 		}
 
 		return null;
+	}
+
+	private static function requestedPage(): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only routing check.
+		return isset( $_GET['page'] ) && \is_string( $_GET['page'] ) ? sanitize_text_field( wp_unslash( $_GET['page'] ) ) : '';
 	}
 
 	/**

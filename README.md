@@ -582,6 +582,8 @@ WPML writes to the database when that screen only loads. `ICLMenusSync::init()` 
 
 The guard applies where WPML sets up menu sync: `is_admin()` and a `page` value that contains `<ICL_PLUGIN_FOLDER>/menu/menu-sync/menus-sync.php`, case-insensitive. On `init` priority 1 it runs `SET autocommit = 0` and checks that `SELECT @@autocommit` returns 0. On `shutdown` priority `PHP_INT_MIN` it runs `ROLLBACK` and `SET autocommit = 1`. The preview still renders. It does not use `START TRANSACTION`, because a WPML TM upgrade on `init` priority 10 can send DDL, and DDL commits implicitly.
 
+**WPML 5.4 and later.** The screen is now the Menus tab of WPML → Translations (`page=tm/menu/main.php&tab=menus`). WPML 5.4 repairs the menus while that tab renders. It opens the same tab when the address names no tab and the user or the licence has no Dashboard. So the guard does not read the address: it starts on `admin_enqueue_scripts` priority 1, when WPML has announced the tab. Other tabs of that page write as usual. WPML 6.0 writes nothing on the tab, and there the guard stays off. The old address still writes in both versions, and the guard still covers it.
+
 The guard fails closed. It stops the request with `wp_die()` (HTTP 403) when it cannot prove the rollback:
 
 - the `information_schema` query fails;
@@ -607,8 +609,8 @@ What the guard covers: writes through the global `$wpdb` connection to InnoDB ta
 
 - **Other connections.** HyperDB, LudicrousDB or a read/write split can send writes past `$wpdb`.
 - **Late shutdown writes.** Shutdown callbacks that run after the rollback commit normally.
-- **Sessions and files.** WPML stores the preview tree in `$_SESSION['wpml_menu_sync_menu']`. It is built before the rollback.
-- **Sync.** The Sync request (`admin-ajax.php`, action `icl_msync_confirm`) is not guarded and still writes. It reuses the session tree and does not run WPML's repairs again, so Sync no longer applies those repairs. On sloneek, a full Sync of 337 items with and without the guard gave 0 different rows in the guarded main menus. That is one data set, not a proof for every menu shape.
+- **The preview tree.** It is built before the rollback and stays available to Sync. WPML 4.9 stores it in `$_SESSION['wpml_menu_sync_menu']`. WPML 5.4 and later store it in a transient, which the guard saves again after the rollback. Other sessions and files are not covered either.
+- **Sync.** The Sync request (`admin-ajax.php`, action `icl_msync_confirm`) is not guarded and still writes. It reuses the preview tree and does not repeat the repairs that build it. In WPML 5.4 and 6.0 it still takes page items with no page out of the menus (`cleanup_broken_page_items()`). On sloneek, a full Sync of 337 items with and without the guard gave 0 different rows in the guarded main menus. That is one data set, not a proof for every menu shape.
 - **Object cache.** An external object cache is not part of the transaction, so the rollback calls `wp_cache_flush()` when `wp_using_ext_object_cache()` is true. A failed flush goes to `error_log`. On multisite or a shared Redis, the flush empties the cache of every site that uses it.
 
 Measured on a live WPML 4.9.7 install (sloneek, production copy, 2026-09-15). Each case has a control run with the guard off, so a zero is evidence rather than an absent trigger.

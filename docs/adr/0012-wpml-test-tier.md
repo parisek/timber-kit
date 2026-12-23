@@ -51,5 +51,5 @@ Rejected alternatives:
   `icl_register_string`, `icl_t`, `$sitepress->language_url()`,
   `get_translatable_documents()`, `wpml_user_can_translate` and the removal of
   the generator tag.
-- The first runs found a defect: the menu guard does not cover the Menus tab of
+- The first runs found a defect: the menu guard did not cover the Menus tab of
   WPML 5.4 (see the note in [ADR 0009](0009-wpml-menu-sync-read-only.md)).
