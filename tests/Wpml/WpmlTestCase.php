@@ -12,6 +12,12 @@ use Tests\Integration\IntegrationTestCase;
  */
 abstract class WpmlTestCase extends IntegrationTestCase {
 
+	public function tear_down(): void {
+		// The current language lives in $sitepress, outside the transaction.
+		do_action( 'wpml_switch_language', null );
+		parent::tear_down();
+	}
+
 	/**
 	 * Creates one post per language and links them as translations.
 	 *
