@@ -48,6 +48,8 @@ $sitepress->set_setting( 'translation-management', array(
 	'custom-types_translation'       => array(),
 	'custom-types_sync_translations' => array(),
 ) );
+// Media is translatable, as on a site that translates its attachments.
+$sitepress->set_setting( 'custom_posts_sync_option', array( 'attachment' => 1 ) + (array) $sitepress->get_setting( 'custom_posts_sync_option', array() ) );
 $sitepress->save_settings();
 
 // Marked active, not activated: the next request loads them as a normal site does.
