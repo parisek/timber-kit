@@ -1,0 +1,14 @@
+{
+    "wpml5": {
+        "advanced-custom-fields-pro": "6.8.13",
+        "sitepress-multilingual-cms": "5.4.2",
+        "wpml-string-translation": "5.4.0",
+        "acfml": "5.4.1"
+    },
+    "wpml6": {
+        "advanced-custom-fields-pro": "6.8.13.1",
+        "sitepress-multilingual-cms": "6.0.1",
+        "wpml-string-translation": "6.0.0",
+        "acfml": "6.0.0"
+    }
+}
