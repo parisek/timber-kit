@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\WpmlBlockOverride;
 
-use Brain\Monkey\Functions;
+use Tests\Support\Wpml\FakeWpml;
 use Tests\Unit\WpmlBlockOverrideTestCase;
 
 class ApplyCopyFieldsTest extends WpmlBlockOverrideTestCase {
@@ -12,12 +12,10 @@ class ApplyCopyFieldsTest extends WpmlBlockOverrideTestCase {
 	protected function setUp(): void {
 		parent::setUp();
 
-		// Mock apply_filters as a passthrough — wpml_object_id returns its input unchanged.
-		// This lets assertions be exact: source value 999 overrides translation 111
-		// and the result is 999 (no language remap occurs).
-		Functions\when( 'apply_filters' )->alias(
-			static fn( string $tag, mixed $value, mixed ...$rest ) => $value
-		);
+		// No element here has a translation, so WPML returns the original id. This
+		// lets assertions be exact: source value 999 overrides translation 111
+		// and the result is 999.
+		FakeWpml::install();
 	}
 
 	// ─────────────────────────────────────────────────────────────────────────
@@ -31,7 +29,7 @@ class ApplyCopyFieldsTest extends WpmlBlockOverrideTestCase {
 
 		$result = self::callPrivate( 'applyCopyFields', [ $translation, $source, $copy_fields, 1, 'en' ] );
 
-		// With passthrough apply_filters, source value 999 passes through unchanged.
+		// 999 has no translation, so it stays 999.
 		$this->assertSame( 999, $result['attrs']['data']['img'] );
 	}
 
