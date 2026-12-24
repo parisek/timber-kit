@@ -1107,9 +1107,13 @@ Translation never reads the list from there, so on those versions the flag
 excluded nothing.
 
 ```bash
-wp timber-kit wpml-cleanup-theme-domain             # dry-run report
-wp timber-kit wpml-cleanup-theme-domain --apply     # delete the rows and compiled files
+wp timber-kit wpml-cleanup-theme-domain --dry-run   # report only, deletes nothing
+wp timber-kit wpml-cleanup-theme-domain             # report, ask, then delete the rows and compiled files
+wp timber-kit wpml-cleanup-theme-domain --yes       # delete without asking
 ```
+
+The command has no `--apply` flag. It cleans the active theme's text domain;
+`--domain=<domain>` names another one.
 
 ---
 
