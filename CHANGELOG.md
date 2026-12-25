@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.74.0] - 2026-12-25
+
 ### Added
 
 - `wp-config/breeze-ad-parameters.php` keeps ad landing URLs in the Breeze page cache. It adds 19 HubSpot parameters,
