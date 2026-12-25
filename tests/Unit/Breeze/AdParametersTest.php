@@ -19,6 +19,8 @@ use PHPUnit\Framework\TestCase;
 #[PreserveGlobalState( false )]
 class AdParametersTest extends TestCase {
 
+	private string $dir = '';
+
 	private string $file = '';
 
 	/** @var callable|null The project's filter. */
@@ -28,11 +30,10 @@ class AdParametersTest extends TestCase {
 		parent::setUp();
 		Monkey\setUp();
 		require_once dirname( __DIR__, 2 ) . '/Fixtures/Breeze/Breeze_Query_Strings_Rules.php';
-		if ( ! is_dir( WP_CONTENT_DIR ) ) {
-			mkdir( WP_CONTENT_DIR, 0777, true );
-		}
-		$this->file = WP_CONTENT_DIR . '/timber-kit-breeze-ad-parameters.json';
-		AdParameters::reset_for_tests();
+		$this->dir = sys_get_temp_dir() . '/timber-kit-ad-parameters-' . bin2hex( random_bytes( 6 ) );
+		mkdir( $this->dir );
+		$this->file = $this->dir . '/timber-kit-breeze-ad-parameters.json';
+		AdParameters::reset_for_tests( $this->dir );
 		Functions\when( 'is_multisite' )->justReturn( false );
 		Functions\when( 'apply_filters' )->alias(
 			fn ( string $hook, $value ) => 'timber_kit_breeze_ad_parameters' === $hook && null !== $this->filter ? ( $this->filter )( $value ) : $value
@@ -43,6 +44,9 @@ class AdParametersTest extends TestCase {
 	protected function tearDown(): void {
 		if ( '' !== $this->file && is_file( $this->file ) ) {
 			unlink( $this->file );
+		}
+		if ( is_dir( $this->dir ) ) {
+			rmdir( $this->dir );
 		}
 		unset( $GLOBALS['wp_filter'] );
 		Monkey\tearDown();
@@ -62,7 +66,7 @@ class AdParametersTest extends TestCase {
 	private function nextRequest(): array {
 		$filter       = $this->filter;
 		$this->filter = null;
-		AdParameters::reset_for_tests();
+		AdParameters::reset_for_tests( $this->dir );
 		$this->loadFromWpConfig();
 		$hook = $GLOBALS['wp_filter']['breeze_ignored_query_strings_list'][10]['timber_kit_ad_parameters'];
 		$list = ( $hook['function'] )( AdParameters::breezeDefaults() );
@@ -153,6 +157,25 @@ class AdParametersTest extends TestCase {
 		AdParameters::sync();
 
 		$this->assertFileDoesNotExist( $this->file );
+	}
+
+	public function test_a_file_left_from_a_single_site_is_ignored_on_a_network(): void {
+		file_put_contents( $this->file, '{"add":["partner_id"],"skip":["gclid"]}' );
+		Functions\when( 'is_multisite' )->justReturn( true );
+
+		$list = $this->nextRequest();
+
+		$this->assertNotContains( 'partner_id', $list );
+		$this->assertContains( 'gclid', $list );
+	}
+
+	public function test_loading_the_file_after_wordpress_started_registers_nothing(): void {
+		// From functions.php, for example: Breeze has read its list already.
+		define( 'WPINC', 'wp-includes' );
+		$this->loadFromWpConfig();
+
+		$this->assertFalse( AdParameters::isRegistered() );
+		$this->assertArrayNotHasKey( 'wp_filter', $GLOBALS );
 	}
 
 	public function test_a_damaged_file_falls_back_to_the_defaults(): void {

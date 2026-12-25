@@ -43,11 +43,7 @@ final class CuratedUrlsTest extends TestCase {
 		$keys = CuratedUrls::keys( array( '/blog/' ) );
 
 		$this->assertSame( array( 'https://example.test/blog/' ), array_keys( $keys ) );
-		$this->assertSame(
-			array( 'needs_probe' => true, 'type' => '' ),
-			$keys['https://example.test/blog/'],
-			'unresolved entries still owe a probe, and have no post type to report'
-		);
+		$this->assertTrue( $keys['https://example.test/blog/'], 'unresolved entries still owe a probe' );
 	}
 
 	public function test_a_post_needs_no_probe(): void {
@@ -58,24 +54,12 @@ final class CuratedUrlsTest extends TestCase {
 
 		$keys = CuratedUrls::keys( array( '/blog/' ) );
 
-		$this->assertFalse( $keys['https://example.test/blog/']['needs_probe'] );
+		$this->assertFalse( $keys['https://example.test/blog/'] );
 		$this->assertSame(
-			array( 'https://example.test/blog/' => 'page' ),
+			array( 'https://example.test/blog/' => true ),
 			CuratedUrls::filterReachable( $keys ),
-			'a key that owes no probe survives filterReachable with its post type'
+			'a key that owes no probe survives filterReachable untouched'
 		);
-	}
-
-	public function test_an_unknown_post_type_is_empty(): void {
-		// get_post_type() answers false when the post is gone by the time it
-		// is asked; the scorer reads a string.
-		Functions\when( 'url_to_postid' )->justReturn( 42 );
-		Functions\when( 'get_permalink' )->justReturn( 'https://example.test/blog/' );
-		Functions\when( 'get_post_type' )->justReturn( false );
-
-		$keys = CuratedUrls::keys( array( '/blog/' ) );
-
-		$this->assertSame( '', $keys['https://example.test/blog/']['type'] );
 	}
 
 	public function test_a_foreign_url_cannot_borrow_a_local_path(): void {
@@ -161,7 +145,7 @@ final class CuratedUrlsTest extends TestCase {
 
 		$this->assertSame(
 			array(),
-			CuratedUrls::filterReachable( array( 'https://example.test/gone/' => array( 'needs_probe' => true, 'type' => '' ) ) )
+			CuratedUrls::filterReachable( array( 'https://example.test/gone/' => true ) )
 		);
 	}
 
@@ -171,8 +155,8 @@ final class CuratedUrlsTest extends TestCase {
 		Functions\when( 'wp_remote_retrieve_response_code' )->justReturn( 301 );
 
 		$this->assertSame(
-			array( 'https://example.test/moved/' => '' ),
-			CuratedUrls::filterReachable( array( 'https://example.test/moved/' => array( 'needs_probe' => true, 'type' => '' ) ) )
+			array( 'https://example.test/moved/' => true ),
+			CuratedUrls::filterReachable( array( 'https://example.test/moved/' => true ) )
 		);
 	}
 
@@ -182,8 +166,8 @@ final class CuratedUrlsTest extends TestCase {
 		Functions\when( 'is_wp_error' )->justReturn( true );
 
 		$this->assertSame(
-			array( 'https://example.test/flaky/' => '' ),
-			CuratedUrls::filterReachable( array( 'https://example.test/flaky/' => array( 'needs_probe' => true, 'type' => '' ) ) )
+			array( 'https://example.test/flaky/' => true ),
+			CuratedUrls::filterReachable( array( 'https://example.test/flaky/' => true ) )
 		);
 	}
 
@@ -234,8 +218,8 @@ final class CuratedUrlsTest extends TestCase {
 		Functions\when( 'wp_remote_retrieve_response_code' )->justReturn( $code );
 
 		$this->assertSame(
-			array( 'https://example.test/x/' => '' ),
-			CuratedUrls::filterReachable( array( 'https://example.test/x/' => array( 'needs_probe' => true, 'type' => '' ) ) ),
+			array( 'https://example.test/x/' => true ),
+			CuratedUrls::filterReachable( array( 'https://example.test/x/' => true ) ),
 			"status {$code} says nothing about whether the page exists"
 		);
 	}
@@ -261,12 +245,41 @@ final class CuratedUrlsTest extends TestCase {
 
 		$this->assertSame(
 			array(),
-			CuratedUrls::filterReachable( array( 'https://example.test/x/' => array( 'needs_probe' => true, 'type' => '' ) ) )
+			CuratedUrls::filterReachable( array( 'https://example.test/x/' => true ) )
 		);
 	}
 
 	/** @return array<string, array{int}> */
 	public static function goneCodes(): array {
 		return array( 'not found' => array( 404 ), 'gone' => array( 410 ) );
+	}
+
+	public function test_entries_carry_the_post_type_of_a_page(): void {
+		Functions\when( 'url_to_postid' )->justReturn( 42 );
+		Functions\when( 'get_permalink' )->justReturn( 'https://example.test/blog/' );
+
+		$this->assertSame(
+			array( 'https://example.test/blog/' => array( 'needs_probe' => false, 'type' => 'page' ) ),
+			CuratedUrls::entries( array( '/blog/' ) )
+		);
+	}
+
+	public function test_an_entry_without_a_post_has_no_type(): void {
+		Functions\when( 'url_to_postid' )->justReturn( 0 );
+
+		$this->assertSame(
+			array( 'https://example.test/term/' => array( 'needs_probe' => true, 'type' => '' ) ),
+			CuratedUrls::entries( array( '/term/' ) )
+		);
+	}
+
+	public function test_an_unknown_post_type_is_empty(): void {
+		// get_post_type() answers false when the post is gone by the time it
+		// is asked; the scorer reads a string.
+		Functions\when( 'url_to_postid' )->justReturn( 42 );
+		Functions\when( 'get_permalink' )->justReturn( 'https://example.test/blog/' );
+		Functions\when( 'get_post_type' )->justReturn( false );
+
+		$this->assertSame( '', CuratedUrls::entries( array( '/blog/' ) )['https://example.test/blog/']['type'] );
 	}
 }

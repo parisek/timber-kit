@@ -25,7 +25,8 @@ class AdParametersIgnoredTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 		Monkey\setUp();
-		AdParameters::reset_for_tests();
+		AdParameters::reset_for_tests( sys_get_temp_dir() . '/timber-kit-no-such-dir-' . bin2hex( random_bytes( 6 ) ) );
+		define( 'ABSPATH', dirname( __DIR__, 5 ) . '/' );
 		Functions\when( '__' )->returnArg();
 		Functions\when( 'esc_html' )->alias( 'htmlspecialchars' );
 		Functions\when( 'is_multisite' )->justReturn( false );
@@ -59,7 +60,6 @@ class AdParametersIgnoredTest extends TestCase {
 
 	public function test_missing_line_names_the_parameters_and_gives_the_line(): void {
 		$this->breeze();
-		define( 'ABSPATH', dirname( __DIR__, 5 ) . '/' );
 		$result = ( new AdParametersIgnored() )->run();
 
 		$this->assertSame( 'recommended', $result->status() );
@@ -76,11 +76,16 @@ class AdParametersIgnoredTest extends TestCase {
 		$this->assertSame( 'good', ( new AdParametersIgnored() )->run()->status() );
 	}
 
-	public function test_names_added_by_the_projects_own_wp_config_are_good(): void {
+	public function test_names_from_another_source_are_not_reported_as_good(): void {
+		// A callback in the theme looks the same here, and Breeze never sees it.
 		$this->breeze();
 		$this->early = static fn ( array $names ): array => array_merge( $names, AdParameters::DEFAULT_NAMES, array( 'own' ) );
 
-		$this->assertSame( 'good', ( new AdParametersIgnored() )->run()->status() );
+		$result = ( new AdParametersIgnored() )->run();
+
+		$this->assertSame( 'recommended', $result->status() );
+		$this->assertStringContainsString( 'cannot confirm', $result->summary() );
+		$this->assertStringContainsString( '/wp-config/breeze-ad-parameters.php', $result->actions() );
 	}
 
 	public function test_a_project_change_that_was_not_stored_is_reported(): void {

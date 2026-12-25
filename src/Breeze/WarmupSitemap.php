@@ -659,19 +659,16 @@ final class WarmupSitemap {
 		$menu       = SignalCollector::menuKeys();
 		$frontPages = SignalCollector::frontPages();
 		// Breeze's own row plus the project's committed list. Either may be
-		// empty; a key present in both is one key, and the project's entry wins
-		// because it carries the post type.
-		$manual     = array_replace(
-			SignalCollector::manualKeys(),
-			CuratedUrls::filterReachable( CuratedUrls::keys( self::$curated ) )
-		);
+		// empty; a key present in both is one key.
+		$curated    = CuratedUrls::entries( self::$curated );
+		$manual     = SignalCollector::manualKeys() + CuratedUrls::filterReachable( array_map( static fn( array $entry ): bool => $entry['needs_probe'], $curated ) );
 		$languages  = SignalCollector::activeLanguages();
 
 		// A curated entry that the sitemap does not carry has to become a
 		// record, not merely a flag on one. Flagging alone would mean the whole
 		// point of a curated list -- naming a page the sitemap ranks badly or
 		// omits entirely -- silently did nothing.
-		$records = self::appendMissingManual( $records, $manual );
+		$records = self::appendMissingManual( $records, $manual, array_map( static fn( array $entry ): string => $entry['type'], $curated ) );
 
 		foreach ( $records as $i => $record ) {
 			$key = (string) $record['key'];
@@ -711,11 +708,12 @@ final class WarmupSitemap {
 	 * must never exclude them.
 	 *
 	 * @param array<int, array<string, mixed>> $records Records from the sitemap.
-	 * @param array<string, bool|string>       $manual  Curated + Breeze keys. A string
-	 *                                                  value is the post type.
+	 * @param array<string, bool>              $manual  Curated + Breeze keys. Only
+	 *                                                  the keys are read.
+	 * @param array<string, string>            $types   Curated key => post type.
 	 * @return array<int, array<string, mixed>>
 	 */
-	private static function appendMissingManual( array $records, array $manual ): array {
+	private static function appendMissingManual( array $records, array $manual, array $types = array() ): array {
 		if ( array() === $manual ) {
 			return $records;
 		}
@@ -734,7 +732,7 @@ final class WarmupSitemap {
 				'url'     => (string) $key,
 				'key'     => (string) $key,
 				'lastmod' => null,
-				'type'    => is_string( $flag ) ? $flag : '',
+				'type'    => $types[ $key ] ?? '',
 				'source'  => 'curated',
 			);
 		}

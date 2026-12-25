@@ -34,12 +34,13 @@ final class CuratedRecordsTest extends TestCase {
 
 	/**
 	 * @param array<int, array<string, mixed>> $records
-	 * @param array<string, true|string>       $manual
+	 * @param array<string, true>              $manual
+	 * @param array<string, string>            $types
 	 * @return array<int, array<string, mixed>>
 	 */
-	private function append( array $records, array $manual ): array {
+	private function append( array $records, array $manual, array $types = array() ): array {
 		$method = new \ReflectionMethod( WarmupSitemap::class, 'appendMissingManual' );
-		return $method->invoke( null, $records, $manual );
+		return $method->invoke( null, $records, $manual, $types );
 	}
 
 	public function test_a_curated_key_absent_from_the_sitemap_becomes_a_record(): void {
@@ -83,7 +84,7 @@ final class CuratedRecordsTest extends TestCase {
 	}
 
 	public function test_a_curated_record_carries_its_post_type(): void {
-		$records = $this->append( array(), array( 'https://example.test/b/' => 'page' ) );
+		$records = $this->append( array(), array( 'https://example.test/b/' => true ), array( 'https://example.test/b/' => 'page' ) );
 
 		$this->assertSame( 'page', $records[0]['type'] );
 	}
@@ -93,7 +94,8 @@ final class CuratedRecordsTest extends TestCase {
 		// bare keys.
 		$records = $this->append(
 			array(),
-			array( 'https://example.test/term/' => '', 'https://example.test/breeze/' => true )
+			array( 'https://example.test/term/' => true, 'https://example.test/breeze/' => true ),
+			array( 'https://example.test/term/' => '' )
 		);
 
 		$this->assertSame( array( '', '' ), array_column( $records, 'type' ) );

@@ -12,8 +12,12 @@ use Parisek\TimberKit\Health\Result;
  * Config check: does Breeze ignore the ad parameters the project wants?
  *
  * A parameter that is not on the list turns every ad click into an uncached
- * page, and nothing reports it. The check reads the list Breeze itself gets,
- * so a project that adds the names in its own wp-config.php passes too.
+ * page, and nothing reports it.
+ *
+ * Breeze reads its list before plugins and the theme, so the hook seen from
+ * here proves nothing by itself: a callback the theme added looks the same and
+ * comes too late. Only the kit's own file records that it ran early, so the
+ * check is good only with that file.
  *
  * StarterBase registers the check only when Breeze is active.
  */
@@ -45,13 +49,15 @@ final class AdParametersIgnored implements HealthCheck {
 		$ignored = is_array( $ignored ) ? $ignored : array();
 		$missing = array_diff( $wanted, $ignored );
 
-		if ( array() !== $missing && ! AdParameters::isRegistered() ) {
+		if ( ! AdParameters::isRegistered() ) {
 			return Result::recommended(
-				sprintf(
-					/* translators: %s: comma-separated query parameter names. */
-					__( 'A URL with one of these ad parameters skips the page cache: %s.', 'timber-kit' ),
-					esc_html( implode( ', ', $missing ) )
-				),
+				array() === $missing
+					? __( 'Another source adds the ad parameters to the Breeze list. The kit cannot confirm that Breeze sees them, and the timber_kit_breeze_ad_parameters filter has no effect. Replace that source with the file from the kit.', 'timber-kit' )
+					: sprintf(
+						/* translators: %s: comma-separated query parameter names. */
+						__( 'A URL with one of these ad parameters skips the page cache: %s.', 'timber-kit' ),
+						esc_html( implode( ', ', $missing ) )
+					),
 				sprintf(
 					/* translators: %s: PHP code. */
 					__( 'Add this to wp-config.php, above the line that loads wp-settings.php: %s', 'timber-kit' ),
@@ -61,7 +67,7 @@ final class AdParametersIgnored implements HealthCheck {
 		}
 
 		$not_excluded = array_intersect( AdParameters::excluded( $wanted ), $ignored );
-		if ( array() !== $missing || ( AdParameters::isRegistered() && array() !== $not_excluded ) ) {
+		if ( array() !== $missing || array() !== $not_excluded ) {
 			return Result::recommended(
 				is_multisite()
 					? __( 'The timber_kit_breeze_ad_parameters filter has no effect on a multisite network.', 'timber-kit' )

@@ -1421,10 +1421,11 @@ minute.
 
 Breeze serves an ad click from the page cache only when it knows every query
 parameter in the URL. It knows `utm_source` or `gclid`. It does not know the
-HubSpot parameters (`hsa_*`, `_hsenc`, `hsCtaTracking` and others), `utm_id`,
+HubSpot parameters (`hsa_acc`, `_hsenc`, `hsCtaTracking` and others), `utm_id`,
 `li_fat_id` or `srsltid`, so such a URL renders in PHP on every click.
 
-The kit adds those names. Breeze reads its list before plugins and the theme
+The kit adds the names in `AdParameters::DEFAULT_NAMES`. Breeze compares whole
+names, so a new `hsa_` parameter has to be added by name. Breeze reads its list before plugins and the theme
 load, so `wp-config.php` has to load one file, above the line that loads
 `wp-settings.php`:
 
@@ -1456,13 +1457,14 @@ changes something. The filter has no effect on multisite.
 
 The Site Health check `breeze_ad_parameters` (category `caching`, needs
 `$site_health`, registered only when Breeze is active) reports a missing line
-and prints the one for this site, reports changes that could not be stored, and
+and prints the one for this site (also when another source adds the names,
+because a hook in the theme looks the same and comes too late), reports changes that could not be stored, and
 asks for Breeze 2.6.5 or later. Older versions drop the ignored parameters when
 WordPress redirects, for example to add a trailing slash.
 
 | Method | Use |
 | --- | --- |
-| `AdParameters::registerEarly()` | Hook the list before WordPress loads. The `wp-config` file calls it. |
+| `AdParameters::registerEarly()` | Hook the list before WordPress loads. Does nothing once WordPress has started. The `wp-config` file calls it. |
 | `AdParameters::isRegistered()` | Whether `wp-config.php` loaded that file. |
 | `AdParameters::extend( $names )` | The hook body: Breeze's list with the kit's names and the stored changes. |
 | `AdParameters::wanted()` | The full list after the project's filter. |

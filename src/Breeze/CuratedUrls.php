@@ -62,11 +62,21 @@ final class CuratedUrls {
 	 * Canonical keys for a project's curated list.
 	 *
 	 * @param array<int, mixed> $entries Raw `$breeze_warmup_urls` value.
-	 * @return array<string, array{needs_probe: bool, type: string}> Canonical key => whether
-	 *                             it still needs a reachability probe, and its post type
-	 *                             ('' when the entry resolved to no post).
+	 * @return array<string, bool> Canonical key => whether it still needs a
+	 *                             reachability probe.
 	 */
 	public static function keys( array $entries ): array {
+		return array_map( static fn( array $entry ): bool => $entry['needs_probe'], self::entries( $entries ) );
+	}
+
+	/**
+	 * The list as {@see self::keys()} resolves it, with the post type of each entry.
+	 *
+	 * @param array<int, mixed> $entries Raw `$breeze_warmup_urls` value.
+	 * @return array<string, array{needs_probe: bool, type: string}> Canonical key => entry.
+	 *                             The type is '' when the entry resolved to no post.
+	 */
+	public static function entries( array $entries ): array {
 		// Filterable for the same reason every other knob in this subsystem is:
 		// a project may keep its config in an mu-plugin rather than in the theme
 		// subclass, and without this the curated list would be the one warmup
@@ -107,7 +117,7 @@ final class CuratedUrls {
 
 			++$count;
 
-			$url = self::resolve( $entry );
+			$url = self::resolveEntry( $entry );
 			if ( null === $url ) {
 				continue;
 			}
@@ -125,11 +135,21 @@ final class CuratedUrls {
 	 * One entry to a URL on this site, or null when it names nothing here.
 	 *
 	 * @param string $entry Relative path or absolute URL.
-	 * @return array{0: string, 1: bool, 2: string}|null URL, whether existence still
-	 *                                        needs proving with a request, and the
-	 *                                        post type ('' when there is no post).
+	 * @return array{0: string, 1: bool}|null URL, and whether existence still
+	 *                                        needs proving with a request.
 	 */
 	public static function resolve( string $entry ): ?array {
+		$url = self::resolveEntry( $entry );
+
+		return null === $url ? null : array( $url[0], $url[1] );
+	}
+
+	/**
+	 * {@see self::resolve()} plus the post type, '' when there is no post.
+	 *
+	 * @return array{0: string, 1: bool, 2: string}|null
+	 */
+	private static function resolveEntry( string $entry ): ?array {
 		$absolute = self::toAbsolute( $entry );
 		if ( null === $absolute ) {
 			return null;
@@ -180,27 +200,27 @@ final class CuratedUrls {
 	 * worse: one flaky DNS lookup would silently empty a curated list, and
 	 * `runRefresh()` is built on stale-beats-nothing everywhere else too.
 	 *
-	 * @param array<string, array{needs_probe: bool, type: string}> $keys As {@see self::keys()} returns them.
-	 * @return array<string, string> Canonical key => post type, '' when unknown.
+	 * @param array<string, bool> $keys Canonical key => needs a probe.
+	 * @return array<string, true>
 	 */
 	public static function filterReachable( array $keys ): array {
 		if ( ! function_exists( 'wp_remote_head' ) ) {
-			return array_map( static fn( array $entry ): string => $entry['type'], $keys );
+			return array_fill_keys( array_keys( $keys ), true );
 		}
 
 		$kept     = array();
 		$deadline = time() + self::PROBE_BUDGET;
 
-		foreach ( $keys as $key => $entry ) {
-			if ( ! $entry['needs_probe'] ) {
-				$kept[ $key ] = $entry['type'];
+		foreach ( $keys as $key => $needs_probe ) {
+			if ( ! $needs_probe ) {
+				$kept[ $key ] = true;
 				continue;
 			}
 
 			// Out of budget: keep the rest unprobed rather than spend a refresh
 			// finding out, or die trying.
 			if ( time() >= $deadline ) {
-				$kept[ $key ] = $entry['type'];
+				$kept[ $key ] = true;
 				continue;
 			}
 			$response = wp_remote_head(
@@ -212,7 +232,7 @@ final class CuratedUrls {
 			);
 
 			if ( function_exists( 'is_wp_error' ) && is_wp_error( $response ) ) {
-				$kept[ $key ] = $entry['type'];
+				$kept[ $key ] = true;
 				continue;
 			}
 
@@ -239,7 +259,7 @@ final class CuratedUrls {
 				continue;
 			}
 
-			$kept[ $key ] = $entry['type'];
+			$kept[ $key ] = true;
 		}
 
 		return $kept;

@@ -62,6 +62,9 @@ final class AdParameters {
 
 	private static bool $registered = false;
 
+	/** @var string|null Directory of the file; WP_CONTENT_DIR when null. */
+	private static ?string $dir = null;
+
 	/** @var array{add: list<string>, skip: list<string>}|null */
 	private static ?array $changes = null;
 
@@ -72,6 +75,12 @@ final class AdParameters {
 	 * `$wp_filter` array into hooks when it loads plugin.php.
 	 */
 	public static function registerEarly(): void {
+		// wp-settings.php defines WPINC first. After that, Breeze can have read
+		// its list already, and a late hook would only look like it works.
+		if ( defined( 'WPINC' ) ) {
+			return;
+		}
+
 		self::$registered = true;
 
 		$GLOBALS['wp_filter'][ self::HOOK ][10]['timber_kit_ad_parameters'] = array(
@@ -188,7 +197,9 @@ final class AdParameters {
 			return self::$changes;
 		}
 
-		$file = self::file();
+		// sync() stores nothing on a network, so a file there is left over from
+		// a single site.
+		$file = is_multisite() ? '' : self::file();
 		$data = is_file( $file ) ? json_decode( (string) @file_get_contents( $file ), true ) : null;
 		$data = is_array( $data ) ? $data : array();
 
@@ -201,7 +212,7 @@ final class AdParameters {
 	}
 
 	private static function file(): string {
-		return WP_CONTENT_DIR . '/' . self::FILE;
+		return ( self::$dir ?? WP_CONTENT_DIR ) . '/' . self::FILE;
 	}
 
 	/**
@@ -225,8 +236,11 @@ final class AdParameters {
 
 	/**
 	 * @internal
+	 *
+	 * @param string|null $dir Directory to use in place of WP_CONTENT_DIR.
 	 */
-	public static function reset_for_tests(): void {
+	public static function reset_for_tests( ?string $dir = null ): void {
+		self::$dir        = $dir;
 		self::$registered = false;
 		self::$changes    = null;
 	}
