@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `StarterBase::editor_privacy_page_cap()` no longer ends in a fatal `TypeError` when WordPress checks a capability for a
+  user that does not exist, for example the deleted author of a page. The capabilities come back unchanged (#239).
+- Breeze warmup: a page from `$breeze_warmup_urls` that the sitemap does not carry now gets its post type, so a `types`
+  weight from `timberkit_warmup_priority_weights` applies to it. Before, it scored nothing for its type and fell behind
+  sitemap pages of the same type. The order changes only on a site that sets a `types` weight. `CuratedUrls::resolve()`,
+  `keys()` and `filterReachable()` return the post type with each entry (#148).
+- Tests: `composer test` could delete files in the filesystem root. Without Imagick or GD, four image tests skipped before
+  they named their temp directory, and their cleanup then ran on `/*`. Run as root, it removed
+  `/lib64`. The migration test that needs an unwritable directory now skips as root, where it always failed.
+
 ## [1.73.3] - 2026-12-11
 
 ### Fixed
