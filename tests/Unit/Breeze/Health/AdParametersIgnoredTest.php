@@ -114,4 +114,21 @@ class AdParametersIgnoredTest extends TestCase {
 		$this->assertSame( 'recommended', $result->status() );
 		$this->assertStringContainsString( '2.6.5', $result->summary() );
 	}
+
+	public function test_a_removed_name_that_is_still_stored_is_reported(): void {
+		// The project dropped its own name, but the file could not be deleted.
+		$dir = sys_get_temp_dir() . '/timber-kit-ad-stale-' . bin2hex( random_bytes( 6 ) );
+		mkdir( $dir );
+		file_put_contents( $dir . '/timber-kit-breeze-ad-parameters.json', '{"add":["partner_id"],"skip":[]}' );
+		AdParameters::reset_for_tests( $dir );
+		$this->breeze();
+		$this->registerEarly();
+
+		$result = ( new AdParametersIgnored() )->run();
+
+		unlink( $dir . '/timber-kit-breeze-ad-parameters.json' );
+		rmdir( $dir );
+		$this->assertSame( 'recommended', $result->status() );
+		$this->assertStringContainsString( 'wp-content', $result->summary() );
+	}
 }

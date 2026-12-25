@@ -66,8 +66,7 @@ final class AdParametersIgnored implements HealthCheck {
 			);
 		}
 
-		$not_excluded = array_intersect( AdParameters::excluded( $wanted ), $ignored );
-		if ( array() !== $missing || array() !== $not_excluded ) {
+		if ( array() !== $missing || ! AdParameters::isSynced() ) {
 			return Result::recommended(
 				is_multisite()
 					? __( 'The timber_kit_breeze_ad_parameters filter has no effect on a multisite network.', 'timber-kit' )

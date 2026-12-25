@@ -10,9 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - `wp-config/breeze-ad-parameters.php` keeps ad landing URLs in the Breeze page cache. It adds 19 HubSpot parameters,
   `utm_id`, `li_fat_id` and `srsltid` to the list Breeze ignores. Opt-in: load it from `wp-config.php`, because Breeze
-  reads the list before the theme. The `timber_kit_breeze_ad_parameters` filter adds or excludes names per site. With
-  `$site_health` on, Breeze active and `WP_CACHE` on, the Site Health check `breeze_ad_parameters` reports a missing
-  line (#254).
+  reads the list before the theme. The `timber_kit_breeze_ad_parameters` filter adds or excludes names on a single-site
+  install. With `$site_health` on, Breeze active and `WP_CACHE` on, the Site Health check `breeze_ad_parameters` reports
+  a missing line (#254).
 
 ### Fixed
 

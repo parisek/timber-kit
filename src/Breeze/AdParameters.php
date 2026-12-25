@@ -136,13 +136,25 @@ final class AdParameters {
 	}
 
 	/**
-	 * Known names the project's filter took off the list.
-	 *
-	 * @param list<string> $wanted Result of {@see self::wanted()}.
-	 * @return list<string>
+	 * Whether the stored changes are the ones the project's filter asks for.
 	 */
-	public static function excluded( array $wanted ): array {
-		return array_values( array_unique( array_diff( array_merge( self::breezeDefaults(), self::DEFAULT_NAMES ), $wanted ) ) );
+	public static function isSynced(): bool {
+		return self::wantedChanges() === self::changes();
+	}
+
+	/**
+	 * The project's list as a difference from the defaults.
+	 *
+	 * @return array{add: list<string>, skip: list<string>}
+	 */
+	private static function wantedChanges(): array {
+		$wanted   = self::wanted();
+		$defaults = array_merge( self::breezeDefaults(), self::DEFAULT_NAMES );
+
+		return array(
+			'add'  => array_values( array_diff( $wanted, $defaults ) ),
+			'skip' => array_values( array_unique( array_diff( $defaults, $wanted ) ) ),
+		);
 	}
 
 	/**
@@ -157,11 +169,7 @@ final class AdParameters {
 			return;
 		}
 
-		$wanted  = self::wanted();
-		$changes = array(
-			'add'  => array_values( array_diff( $wanted, self::breezeDefaults(), self::DEFAULT_NAMES ) ),
-			'skip' => self::excluded( $wanted ),
-		);
+		$changes = self::wantedChanges();
 
 		if ( $changes === self::changes() ) {
 			return;

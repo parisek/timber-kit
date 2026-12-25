@@ -1304,6 +1304,11 @@ environment's own URL in this environment's own language. **An entry that
 resolves to nothing is dropped**, so a deleted page stops being warmed without
 anyone having to remember the list exists.
 
+An entry that names a post keeps its post type, so a `types` weight applies to
+it even when the sitemap does not list the page. `CuratedUrls::entries( $list )`
+returns the resolved list as `url => array( 'needs_probe' => bool, 'type' => string )`,
+with an empty type for anything that is not a post.
+
 `url_to_postid()` cannot see term archives, so those are kept as URLs and
 verified with one `HEAD` during the cron refresh — never on the purge path,
 which runs while an editor waits for a save. A probe that fails outright keeps
@@ -1468,7 +1473,7 @@ WordPress redirects, for example to add a trailing slash.
 | `AdParameters::isRegistered()` | Whether `wp-config.php` loaded that file. |
 | `AdParameters::extend( $names )` | The hook body: Breeze's list with the kit's names and the stored changes. |
 | `AdParameters::wanted()` | The full list after the project's filter. |
-| `AdParameters::excluded( array $wanted )` | Known names the filter took off. |
+| `AdParameters::isSynced()` | Whether the stored changes match the filter. |
 | `AdParameters::sync()` | Store the changes, on `wp_loaded`. |
 | `AdParameters::breezeDefaults()` | Breeze's own list as declared. |
 
