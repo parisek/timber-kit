@@ -54,7 +54,7 @@ class TwigAutoescapeTest extends StarterBaseTestCase {
 	private function environment( bool $flag, array $templates ): Environment {
 		Functions\when( 'get_template_directory' )->justReturn( '/nonexistent' );
 		Functions\when( 'get_locale' )->justReturn( 'en_US' );
-		$base    = $this->createStarterBase();
+		$base    = $this->createStarterBase( [ 'twig_autoescape' => $flag ] );
 		$options = [ 'autoescape' => false ];
 		if ( $flag ) {
 			$options = $base->timber_twig_autoescape( $options );
@@ -77,12 +77,11 @@ class TwigAutoescapeTest extends StarterBaseTestCase {
 	public function test_off_registers_nothing_new(): void {
 		$hooks = $this->registeredHooks( false );
 
-		$this->assertNotContains( 'timber_kit_language_switcher_raw', array_column( $hooks, 0 ) );
 		$options = array_filter( $hooks, static fn ( array $h ): bool => 'timber/twig/environment/options' === $h[0] );
 		$this->assertCount( 1, $options );
 	}
 
-	public function test_on_registers_the_option_after_the_cache_location_and_raw_language_data(): void {
+	public function test_on_registers_the_option_after_the_cache_location(): void {
 		$hooks    = $this->registeredHooks( true );
 		$priority = [];
 		foreach ( $hooks as [ $hook, $callback, $prio ] ) {
@@ -92,7 +91,6 @@ class TwigAutoescapeTest extends StarterBaseTestCase {
 		}
 
 		$this->assertGreaterThan( $priority['timber_cache_location'], $priority['timber_twig_autoescape'] );
-		$this->assertContains( [ 'timber_kit_language_switcher_raw', '__return_true', 10 ], $hooks );
 	}
 
 	public function test_sets_html_and_separates_the_compiled_template_cache(): void {
@@ -134,7 +132,8 @@ class TwigAutoescapeTest extends StarterBaseTestCase {
 			'typography'             => [ '{{ rich|typography }}' ],
 			'component function'     => [ '{{ component_card({ body: rich }) }}' ],
 			'page function'          => [ '{{ page_front({ body: rich }) }}' ],
-			'component in a set'     => [ '{% set c = component_card({ body: rich }) %}{{ c|raw }}' ],
+			'component in a set, raw' => [ '{% set c = component_card({ body: rich }) %}{{ c|raw }}' ],
+			'component in a set block' => [ '{% set c %}{{ component_card({ body: rich }) }}{% endset %}{{ c }}' ],
 			'set block'              => [ '{% set b %}<b>x</b>{% endset %}{{ b }}' ],
 			'translation helper'     => [ '{{ _xt("A <b>c</b>", "ctx") }}' ],
 			'attribute object'       => [ '{% set a = create_attribute({ class: ["x"], title: v }) %}<a{{ a }}>' ],
@@ -166,6 +165,31 @@ class TwigAutoescapeTest extends StarterBaseTestCase {
 
 		$this->assertSame( 'typography', $filters[0]->getName() );
 		$this->assertSame( [ 'html' ], $filters[0]->getSafe( new Nodes() ) );
+	}
+
+	/**
+	 * Twig drops the function's safety once its string sits in a variable.
+	 */
+	public function test_component_assigned_to_a_variable_is_escaped_without_raw(): void {
+		$templates = [
+			't'                         => '{% set c = component_card({}) %}{{ c }}',
+			'@component/card/card.twig' => '<b>x</b>',
+		];
+
+		$this->assertSame( '&lt;b&gt;x&lt;/b&gt;', $this->environment( true, $templates )->render( 't' ) );
+	}
+
+	/**
+	 * The extension marks its class safe on the first `create_attribute()`
+	 * call, so a collection built in PHP must not depend on that call.
+	 */
+	public function test_attribute_collection_from_php_prints_before_any_create_attribute_call(): void {
+		$attributes = new \Drupal\Component\Attribute\AttributeCollection( [ 'title' => 'a "b"' ] );
+
+		$this->assertSame(
+			'<a title="a &quot;b&quot;">',
+			preg_replace( '/ +/', ' ', $this->environment( true, [ 't' => '<a {{ attrs }}>' ] )->render( 't', [ 'attrs' => $attributes ] ) )
+		);
 	}
 
 	public function test_component_escapes_its_own_plain_prints(): void {

@@ -13,6 +13,7 @@ namespace Parisek\TimberKit;
 use Timber\Site;
 use Timber\Timber;
 use Twig\Environment;
+use Twig\Runtime\EscaperRuntime;
 use Twig\TwigFilter;
 use Twig\TwigFunction;
 use Twig\Extension\StringLoaderExtension;
@@ -20,6 +21,7 @@ use Twig\Extra\String\StringExtension;
 use Symfony\Bridge\Twig\Extension\DumpExtension;
 use Symfony\Component\VarDumper\Cloner\VarCloner;
 use Parisek\TimberKit\Twig\UniqueIdExtension;
+use Drupal\Component\Attribute\AttributeCollection;
 use Parisek\Twig\AttributeExtension;
 use Parisek\Twig\TypographyExtension;
 use Parisek\TimberKit\BlockRenderer;
@@ -1430,8 +1432,6 @@ class StarterBase extends Site {
 		if ( $this->twig_autoescape ) {
 			// After timber_cache_location(), whose path it extends.
 			add_filter( 'timber/twig/environment/options', array( $this, 'timber_twig_autoescape' ), 20 );
-			// The template escapes now, so the kit hands over plain data.
-			add_filter( 'timber_kit_language_switcher_raw', '__return_true' );
 		}
 		add_action( 'timber/image/new_url', array( $this, 'timber_image_new_url' ) );
 		add_action( 'timber/image/new_path', array( $this, 'timber_image_new_path' ) );
@@ -2510,6 +2510,12 @@ class StarterBase extends Site {
 		$twig->addExtension( new StringLoaderExtension() );
 		$twig->addExtension( new UniqueIdExtension() );
 		$twig->addExtension( new AttributeExtension() );
+		if ( $this->twig_autoescape ) {
+			// The extension does this on the first create_attribute() call. A
+			// collection built in PHP can be printed before that. It escapes
+			// its own values.
+			$twig->getRuntime( EscaperRuntime::class )->addSafeClass( AttributeCollection::class, [ 'html' ] );
+		}
 		$typography_settings = get_template_directory() . '/static/' . $this->typography_config;
 		$twig->addExtension( new TypographyExtension( $typography_settings, $this->typography_locale_resolver() ) );
 		$twig->addExtension( new StringExtension() );

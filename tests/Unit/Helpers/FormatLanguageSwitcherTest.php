@@ -105,7 +105,7 @@ class FormatLanguageSwitcherTest extends HelpersTestCase {
 	 * With Twig autoescape on, the template escapes. Data that arrives already
 	 * escaped would print `&amp;#038;` in the href.
 	 */
-	public function test_returns_unescaped_data_when_the_raw_filter_is_on(): void {
+	public function test_returns_unescaped_data_when_asked_for_raw(): void {
 		$this->assertSame(
 			[ 'https://example.com/?a=1&lang=en', 'https://example.com/en/?x=1&y=2', 'A & B' ],
 			$this->switcherItem( true )
@@ -136,7 +136,6 @@ class FormatLanguageSwitcherTest extends HelpersTestCase {
 					'active'        => 1,
 				],
 			],
-			'timber_kit_language_switcher_raw' => $raw,
 			default => $value,
 		} );
 		$GLOBALS['sitepress'] = new class {
@@ -145,7 +144,7 @@ class FormatLanguageSwitcherTest extends HelpersTestCase {
 			}
 		};
 
-		$item = Helpers::formatLanguageSwitcher()[0];
+		$item = ( $raw ? Helpers::formatLanguageSwitcher( true ) : Helpers::formatLanguageSwitcher() )[0];
 		unset( $GLOBALS['sitepress'] );
 
 		return [ $item['url'], $item['home_url'], $item['title'] ];

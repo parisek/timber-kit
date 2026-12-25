@@ -2914,15 +2914,16 @@ class Helpers {
 	 * missing (`language['missing'] === true`) the `url` is set to an empty
 	 * string so templates can disable the link.
 	 *
-	 * Values come back HTML-escaped. The `timber_kit_language_switcher_raw`
-	 * filter returns plain data instead, for templates that escape on print;
-	 * `StarterBase::$twig_autoescape` turns it on.
+	 * Values come back HTML-escaped. Pass `$raw = true` only where the output is
+	 * escaped on print, such as Twig with `StarterBase::$twig_autoescape` on;
+	 * otherwise an `&` in a URL is escaped twice there.
 	 *
+	 * @param bool $raw Return plain values instead of HTML-escaped ones.
 	 * @return array<int, array{id: string, title: string, url: string, home_url: string, is_active: bool}>
 	 *               Indexed list of language items, or an empty array when
 	 *               WPML is not active.
 	 */
-	public static function formatLanguageSwitcher() {
+	public static function formatLanguageSwitcher( bool $raw = false ) {
 
 		if ( ! defined( 'ICL_SITEPRESS_VERSION' ) ) {
 			return [];
@@ -2932,7 +2933,6 @@ class Helpers {
 
 		$languages = apply_filters( 'wpml_active_languages', null, [ 'skip_missing' => FALSE ] );
 
-		$raw      = true === apply_filters( 'timber_kit_language_switcher_raw', false );
 		$esc_url  = static fn ( $url ): string => $raw ? esc_url_raw( $url ) : esc_url( $url );
 		$esc_text = static fn ( $text ): string => $raw ? (string) $text : esc_html( $text );
 
