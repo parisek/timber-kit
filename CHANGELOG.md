@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- `wp-config/breeze-ad-parameters.php` keeps ad landing URLs in the Breeze page cache. It adds the HubSpot parameters,
+  `utm_id`, `li_fat_id` and `srsltid` to the list Breeze ignores. Opt-in: load it from `wp-config.php`, because Breeze
+  reads the list before the theme. The `timber_kit_breeze_ad_parameters` filter adds or excludes names per site. The Site
+  Health check `breeze_ad_parameters` reports a missing line on every site that runs Breeze (#254).
+
 ### Fixed
 
 - `StarterBase::editor_privacy_page_cap()` no longer ends in a fatal `TypeError` when WordPress checks a capability for a

@@ -6,6 +6,7 @@ parameters:
     level: 8
     paths:
         - src/
+        - wp-config/
     scanDirectories:
         - vendor/
     excludePaths:

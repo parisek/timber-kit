@@ -383,7 +383,9 @@ there is no observable effect), or `both`. Seed set (security): XML-RPC
 disabled, WP version hidden, author sitemap disabled, file editing disabled,
 REST users endpoint restricted (anonymous loopback probe). With Breeze active,
 security headers single on a cache hit (see
-[§ Security headers on a cache hit](#security-headers-on-a-cache-hit)).
+[§ Security headers on a cache hit](#security-headers-on-a-cache-hit)) and ad
+parameters ignored by the page cache (see
+[§ Ad parameters and the page cache](#ad-parameters-and-the-page-cache)).
 
 Customize in the project `Base` class — conscious exceptions stay visible in
 code review:
@@ -1414,6 +1416,64 @@ drives that queue through an Action Scheduler loopback; when the loopback
 can't reach the site, the queue simply stops advancing and nothing anywhere
 reports it. The check flags a queue that hasn't made progress in the last
 minute.
+
+### Ad parameters and the page cache
+
+Breeze serves an ad click from the page cache only when it knows every query
+parameter in the URL. It knows `utm_source` or `gclid`. It does not know the
+HubSpot parameters (`hsa_*`, `_hsenc`, `hsCtaTracking` and others), `utm_id`,
+`li_fat_id` or `srsltid`, so such a URL renders in PHP on every click.
+
+The kit adds those names. Breeze reads its list before plugins and the theme
+load, so `wp-config.php` has to load one file, above the line that loads
+`wp-settings.php`:
+
+```php
+if ( is_readable( __DIR__ . '/wp-content/themes/<theme>/vendor/parisek/timber-kit/wp-config/breeze-ad-parameters.php' ) ) {
+    require_once __DIR__ . '/wp-content/themes/<theme>/vendor/parisek/timber-kit/wp-config/breeze-ad-parameters.php';
+}
+```
+
+The list then follows the kit version. Without an active Breeze the line does
+nothing. If the site already has its own block with these names, replace it.
+
+**Change the list for one site** with a normal filter in the theme. It gets the
+whole list, Breeze's own names included:
+
+```php
+add_filter( 'timber_kit_breeze_ad_parameters', function ( array $names ): array {
+    $names[] = 'partner_id';                       // also ignore this one
+    return array_diff( $names, array( 'srsltid' ) ); // the template reads this one
+} );
+```
+
+Exclude a parameter when PHP has to read it: Breeze removes an ignored
+parameter from the request before WordPress runs. The theme loads too late for
+Breeze, so the kit stores the difference in
+`wp-content/timber-kit-breeze-ad-parameters.json`. A change applies from the
+second uncached request after a deploy. The file exists only while the filter
+changes something. The filter has no effect on multisite.
+
+The Site Health check `breeze_ad_parameters` (category `caching`, needs
+`$site_health`, registered only when Breeze is active) reports a missing line
+and prints the one for this site, reports changes that could not be stored, and
+asks for Breeze 2.6.5 or later. Older versions drop the ignored parameters when
+WordPress redirects, for example to add a trailing slash.
+
+| Method | Use |
+| --- | --- |
+| `AdParameters::registerEarly()` | Hook the list before WordPress loads. The `wp-config` file calls it. |
+| `AdParameters::isRegistered()` | Whether `wp-config.php` loaded that file. |
+| `AdParameters::extend( $names )` | The hook body: Breeze's list with the kit's names and the stored changes. |
+| `AdParameters::wanted()` | The full list after the project's filter. |
+| `AdParameters::excluded( array $wanted )` | Known names the filter took off. |
+| `AdParameters::sync()` | Store the changes, on `wp_loaded`. |
+| `AdParameters::breezeDefaults()` | Breeze's own list as declared. |
+
+Two limits sit outside WordPress. A CDN that keys on the full query string
+stores a copy per ad URL, and a purge of the clean URL does not clear those
+copies. A CDN that caches redirects can hand out a stored redirect without the
+visitor's parameters, so use the final URL in campaigns.
 
 ### Security headers on a cache hit
 

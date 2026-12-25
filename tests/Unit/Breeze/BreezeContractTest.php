@@ -74,6 +74,9 @@ class BreezeContractTest extends TestCase {
 		yield 'option the server headers write'             => array( 'breeze_custom_headers_allow' );
 		yield 'constant the detection reads'                => array( "'BREEZE_VERSION'" );
 		yield 'function the detection reads'                => array( 'function breeze_get_option(' );
+		yield 'filter the ad parameters hook'               => array( "'breeze_ignored_query_strings_list'" );
+		yield 'class the ad parameters read'                => array( 'class Breeze_Query_Strings_Rules' );
+		yield 'list the ad parameters read'                 => array( 'public $ignored_list = array(' );
 		yield 'class the detection reads'                   => array( 'class Breeze_Admin' );
 	}
 
