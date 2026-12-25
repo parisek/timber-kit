@@ -66,6 +66,17 @@ final class CuratedUrls {
 	 *                             reachability probe.
 	 */
 	public static function keys( array $entries ): array {
+		return array_map( static fn( array $entry ): bool => $entry['needs_probe'], self::entries( $entries ) );
+	}
+
+	/**
+	 * The list as {@see self::keys()} resolves it, with the post type of each entry.
+	 *
+	 * @param array<int, mixed> $entries Raw `$breeze_warmup_urls` value.
+	 * @return array<string, array{needs_probe: bool, type: string}> Canonical key => entry.
+	 *                             The type is '' when the entry resolved to no post.
+	 */
+	public static function entries( array $entries ): array {
 		// Filterable for the same reason every other knob in this subsystem is:
 		// a project may keep its config in an mu-plugin rather than in the theme
 		// subclass, and without this the curated list would be the one warmup
@@ -106,12 +117,15 @@ final class CuratedUrls {
 
 			++$count;
 
-			$url = self::resolve( $entry );
+			$url = self::resolveEntry( $entry );
 			if ( null === $url ) {
 				continue;
 			}
 
-			$keys[ UrlCanonicalizer::canonicalize( $url[0] ) ] = $url[1];
+			$keys[ UrlCanonicalizer::canonicalize( $url[0] ) ] = array(
+				'needs_probe' => $url[1],
+				'type'        => $url[2],
+			);
 		}
 
 		return $keys;
@@ -125,6 +139,17 @@ final class CuratedUrls {
 	 *                                        needs proving with a request.
 	 */
 	public static function resolve( string $entry ): ?array {
+		$url = self::resolveEntry( $entry );
+
+		return null === $url ? null : array( $url[0], $url[1] );
+	}
+
+	/**
+	 * {@see self::resolve()} plus the post type, '' when there is no post.
+	 *
+	 * @return array{0: string, 1: bool, 2: string}|null
+	 */
+	private static function resolveEntry( string $entry ): ?array {
 		$absolute = self::toAbsolute( $entry );
 		if ( null === $absolute ) {
 			return null;
@@ -149,16 +174,18 @@ final class CuratedUrls {
 				static fn() => function_exists( 'get_permalink' ) ? get_permalink( $post_id ) : false
 			);
 			if ( is_string( $permalink ) && '' !== $permalink ) {
+				$type = function_exists( 'get_post_type' ) ? get_post_type( $post_id ) : '';
+
 				// A post ID settles existence. Probing anyway would spend a
 				// request per entry per refresh and, worse, drop a page that
 				// answers 405 to HEAD while serving GET perfectly well.
-				return array( $permalink, false );
+				return array( $permalink, false, is_string( $type ) ? $type : '' );
 			}
 		}
 
 		// Term archives and anything else url_to_postid() cannot see. Kept only
 		// if it is on a host this site actually serves.
-		return \Parisek\TimberKit\Helpers::isSiteUrl( $absolute ) ? array( $absolute, true ) : null;
+		return \Parisek\TimberKit\Helpers::isSiteUrl( $absolute ) ? array( $absolute, true, '' ) : null;
 	}
 
 	/**

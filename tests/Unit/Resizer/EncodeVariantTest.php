@@ -32,10 +32,11 @@ class EncodeVariantTest extends ResizerTestCase {
 	}
 
 	protected function tearDown(): void {
-		foreach ( glob( $this->dir . '/*' ) ?: array() as $file ) {
-			unlink( $file );
-		}
+		// Empty when setUp() skipped: the pattern below would then be '/*'.
 		if ( is_dir( $this->dir ) ) {
+			foreach ( glob( $this->dir . '/*' ) ?: array() as $file ) {
+				unlink( $file );
+			}
 			rmdir( $this->dir );
 		}
 		parent::tearDown();

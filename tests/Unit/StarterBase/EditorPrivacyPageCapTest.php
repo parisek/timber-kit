@@ -75,4 +75,16 @@ class EditorPrivacyPageCapTest extends StarterBaseTestCase {
 
 		$this->assertNotContains( 'manage_network', $result );
 	}
+
+	public function test_unknown_user_caps_unchanged(): void {
+		// map_meta_cap also runs for other users, for example the deleted
+		// author of a page, and get_userdata() answers false for those.
+		Functions\when( 'is_user_logged_in' )->justReturn( true );
+		Functions\when( 'get_userdata' )->justReturn( false );
+
+		$caps = [ 'manage_options' ];
+		$result = $this->base->editor_privacy_page_cap( $caps, 'manage_privacy_options', 99999, [] );
+
+		$this->assertSame( $caps, $result );
+	}
 }

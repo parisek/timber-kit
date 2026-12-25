@@ -24,6 +24,8 @@ use Parisek\Twig\AttributeExtension;
 use Parisek\Twig\TypographyExtension;
 use Parisek\TimberKit\BlockRenderer;
 use Parisek\TimberKit\Wpml\MenuSyncReadOnly;
+use Parisek\TimberKit\Breeze\AdParameters;
+use Parisek\TimberKit\Breeze\Health\AdParametersIgnored;
 use Parisek\TimberKit\Breeze\Health\PreloadChainHealthy;
 use Parisek\TimberKit\Breeze\Health\SecurityHeadersSingleOnCacheHit;
 use Parisek\TimberKit\Breeze\ServerHeaders;
@@ -1299,6 +1301,7 @@ class StarterBase extends Site {
 		$this->setup_wpforms_attachment_size_guard();
 		$this->setup_breeze_warmup_sitemap();
 		$this->setup_breeze_server_headers();
+		$this->setup_breeze_ad_parameters();
 		$this->registerCliCommands();
 
 		parent::__construct();
@@ -1976,6 +1979,7 @@ class StarterBase extends Site {
 		// too, when the web server is the only other source.
 		if ( $this->breeze_is_active() ) {
 			$checks[] = new SecurityHeadersSingleOnCacheHit();
+			$checks[] = new AdParametersIgnored();
 		}
 
 		// Same reason: only a site that enqueues the sidebar assets needs to
@@ -2148,6 +2152,22 @@ class StarterBase extends Site {
 		}
 
 		ServerHeaders::register( $this->resolve_breeze_server_headers() );
+	}
+
+	/**
+	 * Store the project's `timber_kit_breeze_ad_parameters` changes for Breeze.
+	 *
+	 * No flag: the feature is on only where wp-config.php loads
+	 * `wp-config/breeze-ad-parameters.php`, and does nothing without Breeze.
+	 *
+	 * @return void
+	 */
+	protected function setup_breeze_ad_parameters(): void {
+		if ( ! AdParameters::isRegistered() || ! $this->breeze_is_active() ) {
+			return;
+		}
+
+		add_action( 'wp_loaded', array( AdParameters::class, 'sync' ) );
 	}
 
 	/**
@@ -6056,7 +6076,7 @@ class StarterBase extends Site {
 		}
 
 		$user_meta = get_userdata( $user_id );
-		if ( array_intersect( [ 'editor', 'administrator' ], $user_meta->roles ) ) {
+		if ( $user_meta && array_intersect( [ 'editor', 'administrator' ], $user_meta->roles ) ) {
 			if ( 'manage_privacy_options' === $cap ) {
 				$manage_name = is_multisite() ? 'manage_network' : 'manage_options';
 				$caps = array_diff( $caps, [ $manage_name ] );

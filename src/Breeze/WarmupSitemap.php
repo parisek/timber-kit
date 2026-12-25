@@ -660,14 +660,15 @@ final class WarmupSitemap {
 		$frontPages = SignalCollector::frontPages();
 		// Breeze's own row plus the project's committed list. Either may be
 		// empty; a key present in both is one key.
-		$manual     = SignalCollector::manualKeys() + CuratedUrls::filterReachable( CuratedUrls::keys( self::$curated ) );
+		$curated    = CuratedUrls::entries( self::$curated );
+		$manual     = SignalCollector::manualKeys() + CuratedUrls::filterReachable( array_map( static fn( array $entry ): bool => $entry['needs_probe'], $curated ) );
 		$languages  = SignalCollector::activeLanguages();
 
 		// A curated entry that the sitemap does not carry has to become a
 		// record, not merely a flag on one. Flagging alone would mean the whole
 		// point of a curated list -- naming a page the sitemap ranks badly or
 		// omits entirely -- silently did nothing.
-		$records = self::appendMissingManual( $records, $manual );
+		$records = self::appendMissingManual( $records, $manual, array_map( static fn( array $entry ): string => $entry['type'], $curated ) );
 
 		foreach ( $records as $i => $record ) {
 			$key = (string) $record['key'];
@@ -693,26 +694,26 @@ final class WarmupSitemap {
 	 *
 	 * `lastmod` is null on purpose: nothing is known about when the page
 	 * changed, and inventing a date would hand it a freshness score it has not
-	 * earned. `type` is empty for a different reason -- the post type is
-	 * knowable for anything that resolved to an ID, it is simply not carried
-	 * this far yet -- see #148.
+	 * earned. `type` is the post type of an entry that resolved to a post, and
+	 * empty for anything else: a term archive has none, and Breeze's own list
+	 * is read as bare keys.
 	 *
-	 * Both gaps cost score, and the arithmetic is worth stating rather than
-	 * assuming. A curated entry earns the `manual` weight (800) plus whatever
-	 * `menu` and `front_page` the enrichment below finds, and nothing else. An
-	 * ordinary menu page edited yesterday earns menu (500) plus freshness
-	 * (300) -- a tie on the default weights, and a win for the sitemap page as
-	 * soon as a project sets any `types` weight. So a curated entry does NOT
-	 * reliably outrank the sitemap; it is competitive with it. Entries pushed
+	 * The missing date costs score, and the arithmetic is worth stating rather
+	 * than assuming. A curated entry earns the `manual` weight (800) plus its
+	 * `types` weight and whatever `menu` and `front_page` the enrichment below
+	 * finds. An ordinary menu page edited yesterday earns menu (500) plus
+	 * freshness (300) plus the same `types` weight -- a tie. So a curated entry
+	 * does NOT reliably outrank the sitemap; it is competitive with it. Entries pushed
 	 * past the URL cap are picked up by the tail drain, which is why the tail
 	 * must never exclude them.
 	 *
 	 * @param array<int, array<string, mixed>> $records Records from the sitemap.
 	 * @param array<string, bool>              $manual  Curated + Breeze keys. Only
 	 *                                                  the keys are read.
+	 * @param array<string, string>            $types   Curated key => post type.
 	 * @return array<int, array<string, mixed>>
 	 */
-	private static function appendMissingManual( array $records, array $manual ): array {
+	private static function appendMissingManual( array $records, array $manual, array $types = array() ): array {
 		if ( array() === $manual ) {
 			return $records;
 		}
@@ -731,7 +732,7 @@ final class WarmupSitemap {
 				'url'     => (string) $key,
 				'key'     => (string) $key,
 				'lastmod' => null,
-				'type'    => '',
+				'type'    => $types[ $key ] ?? '',
 				'source'  => 'curated',
 			);
 		}

@@ -107,6 +107,7 @@ class SiteHealthRegisterChecksTest extends StarterBaseTestCase {
 		$tests = $base->site_health_register_checks( [ 'direct' => [], 'async' => [] ] );
 
 		$this->assertArrayHasKey( 'timber_kit_health_security_headers_single_on_cache_hit', $tests['direct'] );
+		$this->assertArrayHasKey( 'timber_kit_health_breeze_ad_parameters', $tests['direct'] );
 	}
 
 	// Another test in a shared run may mock breeze_get_option(), and
@@ -120,6 +121,7 @@ class SiteHealthRegisterChecksTest extends StarterBaseTestCase {
 		$tests = $base->site_health_register_checks( [ 'direct' => [], 'async' => [] ] );
 
 		$this->assertArrayNotHasKey( 'timber_kit_health_security_headers_single_on_cache_hit', $tests['direct'] );
+		$this->assertArrayNotHasKey( 'timber_kit_health_breeze_ad_parameters', $tests['direct'] );
 	}
 
 	public function test_acf_key_rows_check_is_registered_when_acf_is_loaded(): void {
