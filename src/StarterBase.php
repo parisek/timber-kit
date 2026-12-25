@@ -339,6 +339,22 @@ class StarterBase extends Site {
 	/** @var bool Remove updates and comments nodes from the admin toolbar. */
 	protected bool $cleanup_admin_bar = true;
 
+	/**
+	 * @var bool Escape every value a Twig template prints (`autoescape: html`).
+	 *
+	 * Timber builds Twig with autoescape off, so `href="{{ item.url }}"` prints
+	 * whatever the field holds, a quote that closes the attribute included. With
+	 * the flag on, `{{ value }}` is escaped, and a template marks intended HTML
+	 * with `|raw`. The styleguide's counterpart is
+	 * `twig_options: {autoescape: html}`; turn both on together.
+	 *
+	 * Opt-in because it changes rendered output: a value that carries HTML and
+	 * is printed without `|raw` shows its tags as text, and
+	 * `{{ site.language_attributes }}` needs `|raw`. `|typography` is declared
+	 * HTML-safe and is NOT escaped. Checklist: README, "Twig autoescape".
+	 */
+	protected bool $twig_autoescape = false;
+
 	/** @var bool Grant editor role theme_options cap, hide unnecessary admin pages, enable WPML translate. */
 	protected bool $editor_role_enhancements = true;
 
@@ -1411,6 +1427,12 @@ class StarterBase extends Site {
 		add_filter( 'timber/locations', array( $this, 'register_timber_kit_namespace' ), 20 );
 		add_action( 'acf/save_post', array( BlockRenderer::class, 'flushPostBlockCache' ), 20 );
 		add_action( 'timber/twig/environment/options', array( $this, 'timber_cache_location' ), 10, 1 );
+		if ( $this->twig_autoescape ) {
+			// After timber_cache_location(), whose path it extends.
+			add_filter( 'timber/twig/environment/options', array( $this, 'timber_twig_autoescape' ), 20 );
+			// The template escapes now, so the kit hands over plain data.
+			add_filter( 'timber_kit_language_switcher_raw', '__return_true' );
+		}
 		add_action( 'timber/image/new_url', array( $this, 'timber_image_new_url' ) );
 		add_action( 'timber/image/new_path', array( $this, 'timber_image_new_path' ) );
 	}
@@ -2891,6 +2913,31 @@ class StarterBase extends Site {
 		}
 
 		$options['cache'] = $cache_dir;
+
+		return $options;
+	}
+
+	/**
+	 * Turn on Twig's HTML autoescape.
+	 *
+	 * Hooked to `timber/twig/environment/options` while `$twig_autoescape` is
+	 * on. A strategy the project set itself is kept.
+	 *
+	 * Compiled templates go to their own directory. A Twig release whose class
+	 * name does not include the autoescape strategy would otherwise load the
+	 * classes compiled before the flag was turned on, and print unescaped.
+	 *
+	 * @param array<string, mixed> $options Twig environment options.
+	 * @return array<string, mixed> Options with autoescape on.
+	 */
+	public function timber_twig_autoescape( array $options ): array {
+		if ( empty( $options['autoescape'] ) ) {
+			$options['autoescape'] = 'html';
+		}
+
+		if ( isset( $options['cache'] ) && is_string( $options['cache'] ) ) {
+			$options['cache'] .= '/autoescape';
+		}
 
 		return $options;
 	}

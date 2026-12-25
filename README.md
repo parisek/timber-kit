@@ -67,7 +67,7 @@ Static methods for formatting ACF data into clean arrays for Twig templates:
 - `remapWpmlReference( $value, array $field, string $target_lang )` — remaps an ACF reference field's id(s) to a target WPML language via `wpml_object_id`, with the element type resolved per ACF field type (`image`/`file`/`gallery` → attachment, `post_object`/`relationship`/`page_link` → post, `taxonomy` → term; non-reference and non-numeric values pass through). Shared formatting-layer primitive that `WpmlBlockOverride` delegates to, reusable by any field formatter
 - `formatMenu( $menu_or_name )` — navigation menus. Returns a `MenuData` object exposing the menu's own metadata (`title`, `name`, `slug`, `description`, `id`) alongside `items`, **plus any ACF fields attached to the `nav_menu` term** — so a project can give a menu an icon, a colour or a visibility flag without a kit release. The object iterates, counts, indexes and JSON-encodes exactly as the plain item list it replaced, so existing `{% for item in menu %}` call sites need no change. An empty or missing menu returns a plain `[]`, keeping `{% if menu %}` guards falsy. Note: `id`, `title`, `name`, `slug`, `description` and `items` are reserved metadata keys — an ACF field on the `nav_menu` term with one of those names is silently dropped in favour of the built-in value
 - `formatTerms()` — taxonomy terms
-- `formatLanguageSwitcher()` — WPML language switcher
+- `formatLanguageSwitcher()` — WPML language switcher. Values are HTML-escaped; the `timber_kit_language_switcher_raw` filter returns plain ones, and `$twig_autoescape` turns it on
 - `resizeImage()` — responsive image variants
 - `pagination()` — pagination formatting
 - `readTime()` — estimated reading time in minutes (Unicode-aware word counting, image budget, WPML-aware per-language WPM)
@@ -1709,6 +1709,7 @@ For an admin label without a dedicated setup hook (e.g. an options-page `page_ti
 | `$preload_fonts` | array | `[]` | Font files to preload |
 | `$preload_headers` | bool | `true` | Also send the preload hints as a `Link:` response header, alongside the `<link rel=preload>` tags core renders from the same list. The header arrives before the body, so every browser acts on it earlier; it is also the whole of an origin's part in HTTP 103 Early Hints, which an edge synthesises from `Link:` headers it saw on a previous response — PHP cannot emit an informational response itself. Runtime override: `timber_kit_preload_headers`. Whatever a project adds to `wp_preload_resources` must be public and identical for every visitor: an edge stores these headers per URL and replays them to whoever asks next |
 | `$preconnect_origins` | array | `[]` | Absolute origins advertised with `rel=preconnect` in that header (e.g. a tag manager, a font host). Paths are stripped — a preconnect opens a connection, it fetches nothing. Runtime override: `timber_kit_preconnect_origins` |
+| `$twig_autoescape` | bool | `false` | Escape every value a Twig template prints; intended HTML needs `\|raw`. Opt-in, because it changes rendered output. Work through [the checklist](#twig-autoescape) first |
 | `$search_post_types` | array | `['post']` | Post types for search |
 | `$article_post_types` | array | `['post']` | Post types treated as articles |
 | `$block_category` | array | `['slug' => 'custom', 'title' => 'Custom']` | Custom block category |
@@ -1744,6 +1745,62 @@ For an admin label without a dedicated setup hook (e.g. an options-page `page_ti
 | `$disable_file_editing` | bool | `true` | Define `DISALLOW_FILE_EDIT` so the Theme Editor and Plugin Editor screens are removed from `wp-admin` |
 | `$remove_wp_generator` | bool | `true` | Strip the WordPress version from the `the_generator` filter (covers both `<meta name="generator">` and RSS/Atom feed generators) |
 | `$remove_wpml_generator` | bool | `true` | Remove WPML's `<meta name="generator" content="WPML ver:…">` from `wp_head`. It prints the exact plugin version on every front-end page. No-op without WPML |
+
+#### Twig autoescape
+
+Timber builds Twig with escaping off. `href="{{ item.url }}"` prints whatever
+the field holds, a quote that closes the attribute included. With the flag on,
+`{{ value }}` is escaped and a template marks intended HTML with `|raw`.
+
+```php
+class Base extends \Parisek\TimberKit\StarterBase {
+	protected bool $twig_autoescape = true;
+}
+```
+
+Turn on `twig_options: {autoescape: html}` in the styleguide at the same time,
+so both environments print the same HTML.
+
+The flag is off by default. The default changes in 2.0 at the earliest (#66).
+
+##### Before you turn it on
+
+1. In the layout, print `{{ site.language_attributes|raw }}`. Without `|raw`
+   the `lang` attribute of `<html>` breaks.
+2. Add `|raw` where a value is meant to hold HTML and is printed plain: a
+   WYSIWYG field, `{{ post.content }}`, `{{ content.html }}` in the block
+   wrapper, a form, a `|wpautop` or `|nl2br` result.
+3. Change `_x()` and `__()` to `_xt()` and `__t()` where the string holds HTML
+   or an entity such as `&nbsp;` or `&copy;`.
+4. Check values WordPress has already encoded. `get_the_title()` returns
+   `&#8211;` and `&amp;`, and `Helpers::formatLink()` returns its `title` as
+   HTML. Print them through `|typography` or `|raw`, not plain.
+5. Print JSON in a `<script>` with `|json_encode|raw`. In an attribute, leave
+   `|raw` out.
+6. Clear the block cache and the page cache. Both hold HTML rendered before the
+   change. Compiled templates need no clearing: they get their own directory,
+   `wp-content/cache/timber/autoescape`.
+
+A search that finds most candidates for step 2:
+
+```bash
+grep -rnE '\{\{-? *[a-z_.]+\.(content|text|html|description|perex|body) *-?\}\}' templates static/templates
+```
+
+##### What needs no change
+
+`component_*()`, `page_*()`, `_xt()`, `__t()`, `_nt()`, `_nxt()`,
+`create_attribute()`, macros, `{% set %}` blocks and functions that echo, such
+as `gtm_container()` and `function('wp_head')`.
+
+##### What it does not cover
+
+- `|typography` is declared HTML-safe and does not escape its input. A plain
+  text field printed through it can still carry tags.
+- Escaping does not validate a URL. `javascript:` in a `href` stays. Use
+  `|esc_url` for a URL you do not trust.
+- A value inside `<script>` needs `|json_encode|raw` or `|e('js')`. HTML
+  escaping is the wrong kind there.
 
 #### Disabling search
 

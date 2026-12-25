@@ -2914,6 +2914,10 @@ class Helpers {
 	 * missing (`language['missing'] === true`) the `url` is set to an empty
 	 * string so templates can disable the link.
 	 *
+	 * Values come back HTML-escaped. The `timber_kit_language_switcher_raw`
+	 * filter returns plain data instead, for templates that escape on print;
+	 * `StarterBase::$twig_autoescape` turns it on.
+	 *
 	 * @return array<int, array{id: string, title: string, url: string, home_url: string, is_active: bool}>
 	 *               Indexed list of language items, or an empty array when
 	 *               WPML is not active.
@@ -2928,17 +2932,21 @@ class Helpers {
 
 		$languages = apply_filters( 'wpml_active_languages', null, [ 'skip_missing' => FALSE ] );
 
+		$raw      = true === apply_filters( 'timber_kit_language_switcher_raw', false );
+		$esc_url  = static fn ( $url ): string => $raw ? esc_url_raw( $url ) : esc_url( $url );
+		$esc_text = static fn ( $text ): string => $raw ? (string) $text : esc_html( $text );
+
 		$items = [];
 		if ( ! empty( $languages ) && is_countable( $languages ) ) {
 			foreach ( $languages as $language ) {
-				$url = esc_url( $language['url'] );
+				$url = $esc_url( $language['url'] );
 				if ( isset( $language['missing'] ) && $language['missing'] ) {
 					$url = '';
 				}
-				$home_url = esc_url( $sitepress->language_url( $language['language_code'] ) );
+				$home_url = $esc_url( $sitepress->language_url( $language['language_code'] ) );
 				$items[] = [
-					'id' => esc_html( $language['language_code'] ),
-					'title' => esc_html( $language['native_name'] ),
+					'id' => $esc_text( $language['language_code'] ),
+					'title' => $esc_text( $language['native_name'] ),
 					'url' => $url,
 					'home_url' => $home_url,
 					'is_active' => (bool) $language['active'],
