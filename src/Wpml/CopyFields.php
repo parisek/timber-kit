@@ -24,6 +24,12 @@ use Parisek\TimberKit\Helpers;
  */
 class CopyFields {
 
+	/** The original holds an ACF value whose key row is missing or names no field. */
+	public const NO_KEY_ROW = 'no_key_row';
+
+	/** ACFML before 5 may have rewritten the link while it copied. */
+	public const REWRITTEN_LINK = 'rewritten_link';
+
 	/** Reference fields outside ACF: meta key => ACF-like field. */
 	private const CORE_REFERENCES = array( '_thumbnail_id' => array( 'type' => 'image' ) );
 
@@ -141,21 +147,62 @@ class CopyFields {
 		$meta = $this->meta( $ids );
 
 		foreach ( $translations as $source_id => $languages ) {
-			$from = $meta[ $source_id ] ?? array();
+			$from    = $meta[ $source_id ] ?? array();
+			$targets = array();
+			$keys    = $from;
 			foreach ( $languages as $translation_id => $language ) {
-				$to = $meta[ $translation_id ] ?? array();
-				$plan->add(
-					$source_id,
-					$translation_id,
-					$language,
-					$from,
-					$to,
-					$this->comparableKeys( $from, $to ),
-					fn ( string $key, mixed $value ): mixed => Helpers::remapWpmlReference( $value, $this->field( $key, $from, $to ), $language ),
-					fn ( string $key ): bool => $this->isUnresolved( $source_id, $key, $from, $to )
+				$targets[ $translation_id ] = array(
+					'language' => $language,
+					'meta'     => $meta[ $translation_id ] ?? array(),
 				);
+				$keys                      += $targets[ $translation_id ]['meta'];
+			}
+			$copy_keys = $this->copyKeys( array_map( 'strval', array_keys( $keys ) ) );
+			$metas     = array_column( $targets, 'meta' );
+
+			$plan->add(
+				$source_id,
+				$from,
+				$targets,
+				$copy_keys,
+				fn ( string $key, mixed $value, string $language ): mixed => Helpers::remapWpmlReference( $value, $this->field( $key, $from, $metas ), $language ),
+				fn ( string $key ): ?string => $this->unresolvedReason( $source_id, $key, $from, $metas, $copy_keys )
+			);
+		}
+	}
+
+	/**
+	 * Repair what the report showed, and nothing else.
+	 *
+	 * A scan of a large site takes minutes. Each original is read again right
+	 * before the write, and a key whose values changed on any side is left alone:
+	 * a value the original lost in the meantime would delete the translations'.
+	 *
+	 * @return array{synced: array<int, list<string>>, changed: array<int, list<string>>} Source id => meta keys.
+	 */
+	public function repair( CopyFieldDriftPlan $report ): array {
+		$result = array( 'synced' => array(), 'changed' => array() );
+
+		foreach ( $report->repairs() as $source_id => $keys ) {
+			$now = new CopyFieldDriftPlan();
+			if ( $this->isOriginal( $source_id ) ) {
+				// WPML reads through the object cache; a direct write leaves it stale.
+				foreach ( array_merge( array( $source_id ), array_keys( $this->translations( array( $source_id ) )[ $source_id ] ?? array() ) ) as $post_id ) {
+					wp_cache_delete( $post_id, 'post_meta' );
+				}
+				$this->inspect( $now, array( $source_id ) );
+			}
+			foreach ( $keys as $key ) {
+				if ( ! $report->agreesWith( $now, $source_id, $key ) ) {
+					$result['changed'][ $source_id ][] = $key;
+					continue;
+				}
+				$this->sync( $source_id, $key );
+				$result['synced'][ $source_id ][] = $key;
 			}
 		}
+
+		return $result;
 	}
 
 	/**
@@ -171,36 +218,62 @@ class CopyFields {
 	}
 
 	/**
-	 * Does the original hold an ACF value without its `_<name>` key row?
+	 * Why a sync of this key could write a wrong value, or null.
 	 *
-	 * ACFML reads the field type through that row. Without it a sync writes the
-	 * source language's id over a translated one, and a sync of the row itself
-	 * deletes the translation's valid row. `wp timber-kit acf-key-rows` adds it.
+	 * ACFML reads the field type through the original's `_<name>` key row. When
+	 * the row is missing or names no field, a sync writes the source language's
+	 * id over a translated one, and a sync of the row itself replaces or deletes
+	 * the translation's valid row. `wp timber-kit acf-key-rows` adds a missing one.
 	 *
-	 * @param array<int|string, list<string>> $from
-	 * @param array<int|string, list<string>> $to
+	 * @param array<int|string, list<string>>       $from
+	 * @param list<array<int|string, list<string>>> $metas     Meta of every translation.
+	 * @param list<string>                          $copy_keys
 	 */
-	private function isUnresolved( int $source_id, string $key, array $from, array $to ): bool {
-		$is_key_row = str_starts_with( $key, '_' ) && ( isset( $from[ substr( $key, 1 ) ] ) || str_starts_with( $to[ $key ][0] ?? '', 'field_' ) );
-		$name       = $is_key_row ? substr( $key, 1 ) : $key;
-		if ( ! isset( $from[ $name ] ) || '' !== ( $from[ '_' . $name ][0] ?? '' ) ) {
-			return false;
-		}
-		if ( str_starts_with( $to[ '_' . $name ][0] ?? '', 'field_' ) ) {
-			return true;
+	private function unresolvedReason( int $source_id, string $key, array $from, array $metas, array $copy_keys ): ?string {
+		$own = $from[ $key ][0] ?? '';
+		if ( str_starts_with( $key, '_' ) && ( self::isKeyRow( $own ) || self::hasKeyRow( $metas, $key ) ) ) {
+			$name = substr( $key, 1 );
+			// Without its value the row may go, together with the value. A value that
+			// stays, because it is not Copy, still needs it.
+			$valid = '' === $own
+				? ! isset( $from[ $name ] ) && in_array( $name, $copy_keys, true )
+				: array() !== $this->acfField( $own );
+			return $valid ? null : self::NO_KEY_ROW;
 		}
 
-		$this->field_keys[ $source_id ] ??= $this->key_rows->fieldKeys( $source_id );
-		foreach ( $this->field_keys[ $source_id ] as $field_name => $field_key ) {
-			if ( $name === (string) $field_name ) {
-				return true;
+		if ( ! isset( $from[ $key ] ) ) {
+			return null;
+		}
+
+		$row = $from[ '_' . $key ][0] ?? '';
+		if ( self::isKeyRow( $row ) ) {
+			$field = $this->acfField( $row );
+			if ( array() === $field ) {
+				return self::NO_KEY_ROW;
 			}
-			// A row of a repeater, group or flexible content: `<field>_…`.
-			if ( str_starts_with( $name, $field_name . '_' ) ) {
-				$field = $this->acfField( $field_key );
-				if ( isset( $field['sub_fields'] ) || isset( $field['layouts'] ) ) {
-					return true;
-				}
+			// Two filled links may differ and both be right.
+			return 'link' === ( $field['type'] ?? '' )
+				&& '' !== $own
+				&& ! function_exists( 'wpml_resolve_custom_field_preferences' )
+				&& array() !== array_filter( $metas, static fn ( array $meta ): bool => '' !== ( $meta[ $key ][0] ?? '' ) )
+				? self::REWRITTEN_LINK
+				: null;
+		}
+
+		return self::hasKeyRow( $metas, '_' . $key ) || $this->isFieldOf( $source_id, $key ) ? self::NO_KEY_ROW : null;
+	}
+
+	private static function isKeyRow( string $value ): bool {
+		return str_starts_with( $value, 'field_' );
+	}
+
+	/**
+	 * @param list<array<int|string, list<string>>> $metas
+	 */
+	private static function hasKeyRow( array $metas, string $key ): bool {
+		foreach ( $metas as $meta ) {
+			if ( self::isKeyRow( $meta[ $key ][0] ?? '' ) ) {
+				return true;
 			}
 		}
 
@@ -208,28 +281,52 @@ class CopyFields {
 	}
 
 	/**
-	 * Keys of the pair that WPML copies and that can be compared.
-	 *
-	 * ACFML before 5 rewrites the URL and title of a link field to the
-	 * translated page while it copies, so two filled links may differ and be
-	 * right. There only an empty side is reported.
-	 *
-	 * @param array<int|string, list<string>> $from
-	 * @param array<int|string, list<string>> $to
-	 * @return list<string>
+	 * Does the post's field group define this name, at the top or in a row?
 	 */
-	private function comparableKeys( array $from, array $to ): array {
-		$keys = $this->copyKeys( array_map( 'strval', array_keys( $from + $to ) ) );
-		if ( function_exists( 'wpml_resolve_custom_field_preferences' ) ) {
-			return $keys;
+	private function isFieldOf( int $post_id, string $name ): bool {
+		$this->field_keys[ $post_id ] ??= $this->key_rows->fieldKeys( $post_id );
+		foreach ( $this->field_keys[ $post_id ] as $field_name => $field_key ) {
+			if ( $name === (string) $field_name ) {
+				return true;
+			}
+			if ( str_starts_with( $name, $field_name . '_' ) && self::isSubfield( $name, array( 'name' => (string) $field_name ) + $this->acfField( $field_key ) ) ) {
+				return true;
+			}
 		}
 
-		return array_values( array_filter(
-			$keys,
-			fn ( string $key ): bool => '' === ( $from[ $key ][0] ?? '' )
-				|| '' === ( $to[ $key ][0] ?? '' )
-				|| 'link' !== ( $this->field( $key, $from, $to )['type'] ?? '' )
-		) );
+		return false;
+	}
+
+	/**
+	 * Is the name a value of this field or of a field inside it? A repeater and a
+	 * flexible content put the row index between the names, a group does not.
+	 *
+	 * @param array<string, mixed> $field
+	 */
+	private static function isSubfield( string $name, array $field ): bool {
+		$prefix = (string) ( $field['name'] ?? '' );
+		if ( '' === $prefix ) {
+			return false;
+		}
+		if ( $name === $prefix ) {
+			return true;
+		}
+
+		$children = is_array( $field['sub_fields'] ?? null ) ? $field['sub_fields'] : array();
+		foreach ( is_array( $field['layouts'] ?? null ) ? $field['layouts'] : array() as $layout ) {
+			$children = array_merge( $children, is_array( $layout['sub_fields'] ?? null ) ? $layout['sub_fields'] : array() );
+		}
+		$index = in_array( $field['type'] ?? '', array( 'repeater', 'flexible_content' ), true ) ? '\d+_' : '';
+		if ( array() === $children || 1 !== preg_match( '/^' . preg_quote( $prefix, '/' ) . '_' . $index . '(.+)$/s', $name, $match ) ) {
+			return false;
+		}
+		foreach ( $children as $child ) {
+			if ( is_array( $child ) && self::isSubfield( $match[1], $child ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -267,16 +364,23 @@ class CopyFields {
 	 * The ACF field behind a meta key, from its `_<key>` row. An empty array
 	 * for any other meta.
 	 *
-	 * @param array<int|string, list<string>> $from
-	 * @param array<int|string, list<string>> $to
+	 * @param array<int|string, list<string>>       $from
+	 * @param list<array<int|string, list<string>>> $metas Meta of every translation, for an original without the row.
 	 * @return array<string, mixed>
 	 */
-	private function field( string $key, array $from, array $to ): array {
+	private function field( string $key, array $from, array $metas ): array {
 		if ( isset( self::CORE_REFERENCES[ $key ] ) ) {
 			return self::CORE_REFERENCES[ $key ];
 		}
 
-		return $this->acfField( $from[ '_' . $key ][0] ?? $to[ '_' . $key ][0] ?? '' );
+		foreach ( array_merge( array( $from ), $metas ) as $meta ) {
+			$field = $this->acfField( $meta[ '_' . $key ][0] ?? '' );
+			if ( array() !== $field ) {
+				return $field;
+			}
+		}
+
+		return array();
 	}
 
 	/**

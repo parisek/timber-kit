@@ -83,11 +83,11 @@ final class WpmlCopyFieldDrift implements HealthCheck {
 				$this->scan_limit
 			)
 			: '';
-		$skipped = array_sum( array_map( 'count', $plan->unresolved() ) );
+		$skipped = array_sum( array_map( 'count', $plan->unresolved( CopyFields::NO_KEY_ROW ) ) );
 		if ( $skipped > 0 ) {
 			$notes .= ' ' . sprintf(
 				/* translators: %d: number of values. */
-				__( '%d value(s) could not be compared, because the original has no ACF key row; see `wp timber-kit acf-key-rows`.', 'timber-kit' ),
+				__( '%d value(s) could not be compared, because the original has no valid ACF key row; see `wp timber-kit acf-key-rows`.', 'timber-kit' ),
 				$skipped
 			);
 		}

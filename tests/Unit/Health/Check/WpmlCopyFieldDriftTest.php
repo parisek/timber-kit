@@ -44,7 +44,7 @@ class WpmlCopyFieldDriftTest extends HealthTestCase {
 			public function inspect( CopyFieldDriftPlan $plan, array $source_ids ): void {
 				$this->batches[] = count( $source_ids );
 				foreach ( $source_ids as $id ) {
-					$plan->add( $id, $id + 1000, 'cs', array( 'balcony' => array( '0' ) ), array( 'balcony' => array( $this->translated[ $id ] ) ), array( 'balcony' ), static fn ( string $key, mixed $value ): mixed => $value );
+					$plan->add( $id, array( 'balcony' => array( '0' ) ), array( $id + 1000 => array( 'language' => 'cs', 'meta' => array( 'balcony' => array( $this->translated[ $id ] ) ) ) ), array( 'balcony' ), static fn ( string $key, mixed $value ): mixed => $value );
 				}
 			}
 		};

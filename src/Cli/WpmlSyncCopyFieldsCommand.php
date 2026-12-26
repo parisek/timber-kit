@@ -168,19 +168,18 @@ class WpmlSyncCopyFieldsCommand {
 
 		\WP_CLI::log( sprintf( 'Checked %d original(s) with %d translation(s).', $plan->sourcesChecked(), $plan->pairsChecked() ) );
 
-		$unresolved = $plan->unresolved();
-		if ( array() !== $unresolved ) {
-			$samples = array();
-			foreach ( array_slice( $unresolved, 0, 5, true ) as $source_id => $keys ) {
-				$samples[] = sprintf( '%d (%s)', $source_id, implode( ', ', array_slice( $keys, 0, 5 ) ) );
-			}
+		$no_key_row = $plan->unresolved( CopyFields::NO_KEY_ROW );
+		if ( array() !== $no_key_row ) {
 			\WP_CLI::warning( sprintf(
-				'Skipped %d value(s) on %d original(s) that have no ACF key row, so WPML cannot tell the field type: %s. Run `wp timber-kit acf-key-rows` first; it covers top-level fields.',
-				array_sum( array_map( 'count', $unresolved ) ),
-				count( $unresolved ),
-				implode( '; ', $samples )
+				'Skipped %s: the original has no valid ACF key row, so WPML cannot tell the field type. `wp timber-kit acf-key-rows` adds a missing row for top-level fields.',
+				self::describe( $no_key_row )
 			) );
 		}
+		$links = $plan->unresolved( CopyFields::REWRITTEN_LINK );
+		if ( array() !== $links ) {
+			\WP_CLI::log( sprintf( 'Not compared: %s. ACFML before 5 rewrites a link to the translated page, so a difference can be right.', self::describe( $links ) ) );
+		}
+		$unresolved = $no_key_row + $links;
 
 		$drifted = $plan->drifted();
 		if ( array() === $drifted ) {
@@ -199,40 +198,53 @@ class WpmlSyncCopyFieldsCommand {
 	}
 
 	private function repair( CopyFields $fields, CopyFieldDriftPlan $plan ): void {
-		$sources = array();
-		foreach ( $plan->repairs() as $source_id => $keys ) {
-			// The scan can take minutes. Write only what the report showed and what
-			// still holds: WPML would copy from a post that is no longer the original.
-			if ( ! $fields->isOriginal( $source_id ) ) {
-				\WP_CLI::warning( sprintf( 'Skipped post %d: it is no longer an original with a translation.', $source_id ) );
-				continue;
-			}
-			$now = new CopyFieldDriftPlan();
-			$fields->inspect( $now, array( $source_id ) );
-			foreach ( array_intersect( $keys, $now->repairs()[ $source_id ] ?? array() ) as $key ) {
-				$fields->sync( $source_id, $key );
-			}
-			$sources[] = $source_id;
-			$this->freeMemory();
-		}
+		$result = $fields->repair( $plan );
 
-		// WPML's action returns nothing, so compare again instead of trusting it.
-		$after = new CopyFieldDriftPlan();
-		foreach ( array_chunk( $sources, self::BATCH_SIZE ) as $batch ) {
-			$fields->inspect( $after, $batch );
-		}
 		foreach ( array_unique( array_column( $plan->drifted(), 'translation' ) ) as $translation_id ) {
 			clean_post_cache( $translation_id );
 		}
 
+		// WPML's action returns nothing, so compare again instead of trusting it.
+		$after = new CopyFieldDriftPlan();
+		foreach ( array_chunk( array_keys( $result['synced'] ), self::BATCH_SIZE ) as $batch ) {
+			$fields->inspect( $after, $batch );
+		}
+
+		$synced = array_sum( array_map( 'count', $result['synced'] ) );
+		\WP_CLI::log( sprintf( 'Copied %d field(s) of %d original(s).', $synced, count( $result['synced'] ) ) );
+
 		if ( array() !== $after->drifted() ) {
 			\WP_CLI::log( 'Different after the sync:' );
 			$this->report( $after );
+		}
+		if ( array() !== $result['changed'] ) {
+			\WP_CLI::error( sprintf( 'Left alone %s: the values changed after the report. Run the command again.', self::describe( $result['changed'] ) ) );
+			return;
+		}
+		if ( array() !== $after->drifted() ) {
 			\WP_CLI::error( 'Some values still differ. A callback on the site may change them while WPML copies.' );
 			return;
 		}
 
-		\WP_CLI::success( sprintf( 'Copied the values of %d original(s). Every compared Copy field on them now matches.', count( $sources ) ) );
+		\WP_CLI::success( 'Every copied field matches the original.' );
+	}
+
+	/**
+	 * @param array<int, list<string>> $keys Source id => meta keys.
+	 */
+	private static function describe( array $keys ): string {
+		$samples = array();
+		foreach ( array_slice( $keys, 0, 5, true ) as $source_id => $names ) {
+			$samples[] = sprintf( '%d [%s%s]', $source_id, implode( ', ', array_slice( $names, 0, 5 ) ), count( $names ) > 5 ? ', …' : '' );
+		}
+
+		return sprintf(
+			'%d field(s) on %d original(s), %s%s',
+			array_sum( array_map( 'count', $keys ) ),
+			count( $keys ),
+			implode( '; ', $samples ),
+			count( $keys ) > 5 ? '; …' : ''
+		);
 	}
 
 	private function report( CopyFieldDriftPlan $plan ): void {

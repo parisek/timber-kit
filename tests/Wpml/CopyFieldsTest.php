@@ -90,11 +90,8 @@ class CopyFieldsTest extends WpmlTestCase {
 	}
 
 	private function repair( int $source_id ): void {
-		foreach ( $this->drift( $source_id )->repairs() as $id => $keys ) {
-			foreach ( $keys as $key ) {
-				( new CopyFields() )->sync( $id, $key );
-			}
-		}
+		$result = ( new CopyFields() )->repair( $this->drift( $source_id ) );
+		self::assertSame( array(), $result['changed'] );
 	}
 
 	public function test_finds_and_repairs_a_plain_value(): void {
@@ -182,7 +179,48 @@ class CopyFieldsTest extends WpmlTestCase {
 		$plan = $this->drift( $ids['cs'] );
 
 		self::assertSame( array(), $plan->drifted() );
-		self::assertEqualsCanonicalizing( array( 'agent', '_heading' ), $plan->unresolved()[ $ids['cs'] ] );
+		self::assertEqualsCanonicalizing( array( 'agent', '_heading' ), $plan->unresolved( CopyFields::NO_KEY_ROW )[ $ids['cs'] ] );
+	}
+
+	public function test_a_value_lost_after_the_report_is_not_deleted_in_translations(): void {
+		$ids = $this->createTranslated( 'page', array( 'cs' => 'a', 'en' => 'b' ) );
+		$this->write( $ids['cs'], 'balcony', '5', 'field_tk_copy_balcony' );
+		$this->write( $ids['en'], 'balcony', '2', 'field_tk_copy_balcony' );
+		$report = $this->drift( $ids['cs'] );
+		$GLOBALS['wpdb']->delete( $GLOBALS['wpdb']->postmeta, array( 'post_id' => $ids['cs'], 'meta_key' => 'balcony' ) );
+
+		$result = ( new CopyFields() )->repair( $report );
+
+		self::assertSame( array( 'synced' => array(), 'changed' => array( $ids['cs'] => array( 'balcony' ) ) ), $result );
+		self::assertSame( '2', get_post_meta( $ids['en'], 'balcony', true ) );
+	}
+
+	/**
+	 * A direct write does not clear the object cache WPML reads through.
+	 */
+	public function test_a_stale_object_cache_does_not_stop_the_repair(): void {
+		$ids = $this->createTranslated( 'page', array( 'cs' => 'a', 'en' => 'b' ) );
+		$this->write( $ids['cs'], 'balcony', '5', 'field_tk_copy_balcony' );
+		$this->write( $ids['en'], 'balcony', '5', 'field_tk_copy_balcony' );
+		get_post_meta( $ids['cs'] );
+		get_post_meta( $ids['en'] );
+		$GLOBALS['wpdb']->update( $GLOBALS['wpdb']->postmeta, array( 'meta_value' => '2' ), array( 'post_id' => $ids['en'], 'meta_key' => 'balcony' ) );
+
+		$this->repair( $ids['cs'] );
+
+		self::assertSame( array(), $this->keys( $this->drift( $ids['cs'] ) ) );
+	}
+
+	public function test_a_key_row_of_a_deleted_field_is_left_alone(): void {
+		$ids   = $this->createTranslated( 'page', array( 'cs' => 'a', 'en' => 'b' ) );
+		$agent = $this->createTranslated( 'page', array( 'cs' => 'c', 'en' => 'd' ) );
+		$this->write( $ids['cs'], 'agent', (string) $agent['cs'], 'field_tk_copy_deleted' );
+		$this->write( $ids['en'], 'agent', '999999', 'field_tk_copy_agent' );
+
+		$plan = $this->drift( $ids['cs'] );
+
+		self::assertSame( array(), $plan->drifted() );
+		self::assertEqualsCanonicalizing( array( 'agent', '_agent' ), $plan->unresolved( CopyFields::NO_KEY_ROW )[ $ids['cs'] ] );
 	}
 
 	public function test_only_originals_with_a_translation_are_listed(): void {

@@ -21,8 +21,9 @@ namespace Parisek\TimberKit\Wpml;
  * - A missing row against an empty one. Both read as an empty string.
  * - A number stored as text inside a serialized value. ACFML writes `"5"` for `5`.
  *
- * A difference the caller cannot judge is kept apart in {@see unresolved()} and
- * never repaired.
+ * WPML writes a key to every translation of the original at once, so a key is
+ * judged once per original. When the caller cannot judge it for one
+ * translation, the whole key goes to {@see unresolved()} and is never repaired.
  *
  * @phpstan-type Meta array<int|string, list<string>>
  * @phpstan-type Drift array{source: int, translation: int, language: string, key: string, source_value: list<string>, translation_value: list<string>}
@@ -34,71 +35,90 @@ final class CopyFieldDriftPlan {
 	/** @var list<Drift> */
 	private array $drifted = array();
 
+	/** @var array<int, array<int|string, list<Drift>>> Source id => meta key => differences. */
+	private array $by_key = array();
+
 	/** @var array<int, true> */
 	private array $sources = array();
 
 	private int $pairs = 0;
 
-	/** @var array<int, array<string, true>> */
+	/** @var array<int, array<string, string>> */
 	private array $unresolved = array();
 
 	/**
-	 * Compare one translation with its original.
+	 * Compare an original with all its translations.
 	 *
-	 * @param Meta                           $source_meta      Meta key => raw rows.
-	 * @param Meta                           $translation_meta Meta key => raw rows.
-	 * @param list<string>                   $copy_keys        Keys WPML copies.
-	 * @param \Closure(string, mixed): mixed $translate        The source value with its ids translated; any other value unchanged.
-	 * @param (\Closure(string): bool)|null  $is_unresolved    Asked only about a key that differs: true when a sync could write a wrong value.
+	 * @param Meta                                             $source_meta  Meta key => raw rows.
+	 * @param array<int, array{language: string, meta: Meta}>  $translations By translation id.
+	 * @param list<string>                                     $copy_keys    Keys WPML copies.
+	 * @param \Closure(string, mixed, string): mixed           $translate    Key, source value, language: the value with its ids translated; any other value unchanged.
+	 * @param (\Closure(string): (string|null))|null           $unresolved   Asked only about a key that differs: why a sync could write a wrong value, or null.
 	 */
-	public function add( int $source, int $translation, string $language, array $source_meta, array $translation_meta, array $copy_keys, \Closure $translate, ?\Closure $is_unresolved = null ): void {
-		++$this->pairs;
+	public function add( int $source, array $source_meta, array $translations, array $copy_keys, \Closure $translate, ?\Closure $unresolved = null ): void {
+		$this->pairs             += count( $translations );
 		$this->sources[ $source ] = true;
 
 		foreach ( $copy_keys as $key ) {
-			$from = $source_meta[ $key ] ?? array();
-			$to   = $translation_meta[ $key ] ?? array();
-			if ( $from === $to || ( self::isEmpty( $from ) && self::isEmpty( $to ) ) ) {
+			$from    = $source_meta[ $key ] ?? array();
+			$drifted = array();
+			foreach ( $translations as $translation => $target ) {
+				$to = $target['meta'][ $key ] ?? array();
+				if ( $from === $to || ( self::isEmpty( $from ) && self::isEmpty( $to ) ) ) {
+					continue;
+				}
+				if ( self::sameRows( $from, $to, static fn ( mixed $value ): mixed => $translate( $key, $value, $target['language'] ) ) ) {
+					continue;
+				}
+				$drifted[] = array(
+					'source'            => $source,
+					'translation'       => $translation,
+					'language'          => $target['language'],
+					'key'               => $key,
+					'source_value'      => $from,
+					'translation_value' => $to,
+				);
+			}
+			if ( array() === $drifted ) {
 				continue;
 			}
-			if ( self::sameRows( $from, $to, static fn ( mixed $value ): mixed => $translate( $key, $value ) ) ) {
+
+			$reason = null === $unresolved ? null : $unresolved( $key );
+			if ( null !== $reason ) {
+				$this->unresolved[ $source ][ $key ] = $reason;
 				continue;
 			}
-			if ( null !== $is_unresolved && $is_unresolved( $key ) ) {
-				$this->unresolved[ $source ][ $key ] = true;
-				continue;
-			}
-			$this->drifted[] = array(
-				'source'            => $source,
-				'translation'       => $translation,
-				'language'          => $language,
-				'key'               => $key,
-				'source_value'      => $from,
-				'translation_value' => $to,
-			);
+			array_push( $this->drifted, ...$drifted );
+			$this->by_key[ $source ][ $key ] = $drifted;
 		}
 	}
 
 	/**
-	 * Without a key that is unresolved in any translation of the same original:
-	 * a sync writes to all of them.
-	 *
-	 * @return list<Drift>
+	 * Does another scan show the same difference for this key, value by value?
 	 */
-	public function drifted(): array {
-		return array_values( array_filter(
-			$this->drifted,
-			fn ( array $drift ): bool => ! isset( $this->unresolved[ $drift['source'] ][ $drift['key'] ] )
-		) );
+	public function agreesWith( self $other, int $source, string $key ): bool {
+		$drift = $this->by_key[ $source ][ $key ] ?? array();
+
+		return array() !== $drift && $drift === ( $other->by_key[ $source ][ $key ] ?? array() );
 	}
 
 	/**
-	 * Differences left alone: source id => meta keys.
+	 * @return list<Drift>
+	 */
+	public function drifted(): array {
+		return $this->drifted;
+	}
+
+	/**
+	 * Differences left alone for this reason: source id => meta keys.
 	 *
 	 * @return array<int, list<string>>
 	 */
-	public function unresolved(): array {
-		return array_map( static fn ( array $keys ): array => array_map( 'strval', array_keys( $keys ) ), $this->unresolved );
+	public function unresolved( string $reason ): array {
+		return array_filter( array_map(
+			static fn ( array $keys ): array => array_map( 'strval', array_keys( $keys, $reason, true ) ),
+			$this->unresolved
+		) );
 	}
 
 	public function pairsChecked(): int {
@@ -117,7 +137,7 @@ final class CopyFieldDriftPlan {
 	 * Differences a sync resolves by deleting: only the translation has a row.
 	 */
 	public function deletions(): int {
-		return count( array_filter( $this->drifted(), static fn ( array $drift ): bool => array() === $drift['source_value'] ) );
+		return count( array_filter( $this->drifted, static fn ( array $drift ): bool => array() === $drift['source_value'] ) );
 	}
 
 	/**
@@ -127,14 +147,7 @@ final class CopyFieldDriftPlan {
 	 * @return array<int, list<string>>
 	 */
 	public function repairs(): array {
-		$repairs = array();
-		foreach ( $this->drifted() as $drift ) {
-			if ( ! in_array( $drift['key'], $repairs[ $drift['source'] ] ?? array(), true ) ) {
-				$repairs[ $drift['source'] ][] = $drift['key'];
-			}
-		}
-
-		return $repairs;
+		return array_map( static fn ( array $keys ): array => array_map( 'strval', array_keys( $keys ) ), $this->by_key );
 	}
 
 	/**
@@ -224,11 +237,19 @@ final class CopyFieldDriftPlan {
 		if ( 1 !== preg_match( '/^a:\d+:\{/', $row ) || 1 === preg_match( '/[;{][OCE]:\d+:"/', $row ) ) {
 			return $row;
 		}
-		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a truncated row is compared as text.
-		$value = @unserialize( $row, array( 'allowed_classes' => false ) );
+		// PHP only warns about text after the value and drops it. Such a row stays text.
+		$clean = true;
+		set_error_handler( static function () use ( &$clean ): bool {
+			$clean = false;
+			return true;
+		} );
+		try {
+			$value = unserialize( $row, array( 'allowed_classes' => false ) );
+		} finally {
+			restore_error_handler();
+		}
 
-		// unserialize() ignores anything after the value.
-		return is_array( $value ) && serialize( $value ) === $row ? $value : $row;
+		return $clean && is_array( $value ) ? $value : $row;
 	}
 
 	/**

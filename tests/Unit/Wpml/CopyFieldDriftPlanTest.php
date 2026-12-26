@@ -19,6 +19,14 @@ class CopyFieldDriftPlanTest extends TestCase {
 	}
 
 	/**
+	 * @param array<string, list<string>> $meta
+	 * @return array<int, array{language: string, meta: array<string, list<string>>}>
+	 */
+	private static function target( int $id, array $meta ): array {
+		return array( $id => array( 'language' => 'cs', 'meta' => $meta ) );
+	}
+
+	/**
 	 * @param list<string> $source
 	 * @param list<string> $translation
 	 */
@@ -26,10 +34,8 @@ class CopyFieldDriftPlanTest extends TestCase {
 		$plan = new CopyFieldDriftPlan();
 		$plan->add(
 			1,
-			2,
-			'cs',
 			array() === $source ? array() : array( 'balcony' => $source ),
-			array() === $translation ? array() : array( 'balcony' => $translation ),
+			self::target( 2, array() === $translation ? array() : array( 'balcony' => $translation ) ),
 			array( 'balcony' ),
 			static fn ( string $key, mixed $value ): mixed => $reference ? self::translate( $value ) : $value
 		);
@@ -47,6 +53,7 @@ class CopyFieldDriftPlanTest extends TestCase {
 		yield 'reference points to the translated object' => array( array( '10' ), array( '20' ), true );
 		yield 'reference still holds the source object' => array( array( '10' ), array( '10' ), true );
 		yield 'rows whose first fit would block a later row' => array( array( '10', '20' ), array( '20', '10' ), true );
+		yield 'the same float written with other digits' => array( array( 'a:1:{i:0;d:0.10000000000000001;}' ), array( 'a:1:{i:0;d:0.1;}' ) );
 		yield 'ids in a list, int against string' => array( array( serialize( array( 10, 11 ) ) ), array( serialize( array( '20', '11' ) ) ), true );
 	}
 
@@ -104,33 +111,49 @@ class CopyFieldDriftPlanTest extends TestCase {
 
 	public function test_only_copy_keys_are_compared(): void {
 		$plan = new CopyFieldDriftPlan();
-		$plan->add( 1, 2, 'cs', array( 'title' => array( 'Flat' ) ), array( 'title' => array( 'Byt' ) ), array( 'balcony' ), static fn ( string $key, mixed $value ): mixed => $value );
+		$plan->add( 1, array( 'title' => array( 'Flat' ) ), self::target( 2, array( 'title' => array( 'Byt' ) ) ), array( 'balcony' ), static fn ( string $key, mixed $value ): mixed => $value );
 
 		$this->assertSame( array(), $plan->drifted() );
 	}
 
-	public function test_an_unresolved_difference_is_kept_apart(): void {
+	/**
+	 * WPML writes a key to every translation, also to one that matches.
+	 */
+	public function test_an_unresolved_key_is_left_alone_in_every_translation(): void {
 		$plan  = new CopyFieldDriftPlan();
 		$asked = array();
-		$plan->add( 1, 2, 'cs', array( 'a' => array( '1' ), 'b' => array( '1' ), 'c' => array( '1' ) ), array( 'c' => array( '1' ) ), array( 'a', 'b', 'c' ), static fn ( string $key, mixed $value ): mixed => $value, static function ( string $key ) use ( &$asked ): bool {
-			$asked[] = $key;
-			return 'a' === $key;
-		} );
+		$plan->add(
+			1,
+			array( 'a' => array( '1' ), 'b' => array( '1' ), 'c' => array( '1' ) ),
+			self::target( 2, array( 'a' => array( '1' ), 'c' => array( '1' ) ) ) + self::target( 3, array( 'c' => array( '1' ) ) ),
+			array( 'a', 'b', 'c' ),
+			static fn ( string $key, mixed $value ): mixed => $value,
+			static function ( string $key ) use ( &$asked ): ?string {
+				$asked[] = $key;
+				return 'a' === $key ? 'why' : null;
+			}
+		);
 
 		$this->assertSame( array( 'a', 'b' ), $asked );
-		$this->assertSame( array( 1 => array( 'a' ) ), $plan->unresolved() );
+		$this->assertSame( array( 1 => array( 'a' ) ), $plan->unresolved( 'why' ) );
+		$this->assertSame( array(), $plan->unresolved( 'other' ) );
 		$this->assertSame( array( 1 => array( 'b' ) ), $plan->repairs() );
 	}
 
-	public function test_a_key_unresolved_in_one_translation_is_not_repaired_in_another(): void {
-		$plan = new CopyFieldDriftPlan();
-		$same = static fn ( string $key, mixed $value ): mixed => $value;
-		foreach ( array( 2 => false, 3 => true, 4 => false ) as $translation => $unresolved ) {
-			$plan->add( 1, $translation, 'cs', array( 'a' => array( '1' ) ), array(), array( 'a' ), $same, static fn (): bool => $unresolved );
-		}
+	public function test_agrees_only_when_every_value_is_the_same(): void {
+		$scan = static function ( array $source, array $first, array $second ): CopyFieldDriftPlan {
+			$plan = new CopyFieldDriftPlan();
+			$plan->add( 1, array( 'a' => $source ), self::target( 2, array( 'a' => $first ) ) + self::target( 3, array( 'a' => $second ) ), array( 'a' ), static fn ( string $key, mixed $value ): mixed => $value );
+			return $plan;
+		};
+		$report = $scan( array( '5' ), array( '2' ), array( '5' ) );
 
-		$this->assertSame( array(), $plan->drifted() );
-		$this->assertSame( array(), $plan->repairs() );
+		$this->assertTrue( $report->agreesWith( $scan( array( '5' ), array( '2' ), array( '5' ) ), 1, 'a' ) );
+		$this->assertFalse( $report->agreesWith( $scan( array(), array( '2' ), array( '5' ) ), 1, 'a' ), 'the original lost its value' );
+		$this->assertFalse( $report->agreesWith( $scan( array( '5' ), array( '3' ), array( '5' ) ), 1, 'a' ), 'the translation changed' );
+		$this->assertFalse( $report->agreesWith( $scan( array( '5' ), array( '2' ), array( '6' ) ), 1, 'a' ), 'a matching translation changed' );
+		$this->assertFalse( $report->agreesWith( new CopyFieldDriftPlan(), 1, 'a' ) );
+		$this->assertFalse( $report->agreesWith( $report, 1, 'b' ) );
 	}
 
 	public function test_a_serialized_object_is_compared_as_text(): void {
@@ -144,9 +167,8 @@ class CopyFieldDriftPlanTest extends TestCase {
 		$plan = new CopyFieldDriftPlan();
 		$same = static fn ( string $key, mixed $value ): mixed => $value;
 		$keys = array( 'a', 'b' );
-		$plan->add( 1, 2, 'cs', array( 'a' => array( '1' ) ), array( 'b' => array( '1' ) ), $keys, $same );
-		$plan->add( 1, 3, 'de', array( 'a' => array( '1' ) ), array(), $keys, $same );
-		$plan->add( 4, 5, 'cs', array( 'a' => array( '1' ) ), array( 'a' => array( '1' ) ), $keys, $same );
+		$plan->add( 1, array( 'a' => array( '1' ) ), self::target( 2, array( 'b' => array( '1' ) ) ) + self::target( 3, array() ), $keys, $same );
+		$plan->add( 4, array( 'a' => array( '1' ) ), self::target( 5, array( 'a' => array( '1' ) ) ), $keys, $same );
 
 		$this->assertSame( 3, $plan->pairsChecked() );
 		$this->assertSame( 2, $plan->sourcesChecked() );

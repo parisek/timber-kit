@@ -144,7 +144,9 @@ class CopyFieldsTest extends TestCase {
 		$this->site( $source, array( 'cta' => serialize( array( 'url' => '/cs/byt/' ) ), '_cta' => 'field_cta', '_more' => 'field_cta' ), array( 'cta', 'more' ) );
 		$this->acf( array( 'field_cta' => array( 'type' => 'link' ) ) );
 
-		$this->assertSame( array( 'more' ), $this->drift() );
+		$plan = new CopyFieldDriftPlan();
+		$this->assertSame( array( 'more' ), $this->drift( $plan ) );
+		$this->assertSame( array( 1 => array( 'cta' ) ), $plan->unresolved( CopyFields::REWRITTEN_LINK ) );
 	}
 
 	#[PreserveGlobalState( false )]
@@ -157,24 +159,58 @@ class CopyFieldsTest extends TestCase {
 		$this->assertSame( array( 'cta' ), $this->drift() );
 	}
 
-	/**
-	 * The four ways an original can hold an ACF value without its key row.
-	 */
 	#[PreserveGlobalState( false )]
 	#[RunInSeparateProcess]
-	public function test_an_original_without_a_key_row_is_unresolved(): void {
-		$source      = array( 'heading' => 'Nadpis', 'agent' => '10', 'rooms_0_agent' => '10', 'price' => '1', 'intro' => 'a', '_intro' => 'field_intro' );
-		$translation = array( 'heading' => 'Heading', '_heading' => 'field_heading', 'agent' => '20', 'rooms_0_agent' => '20', 'price' => '2', 'intro' => 'a' );
-		$this->site( $source, $translation, array( '_heading', 'agent', 'rooms_0_agent', 'price', '_intro' ) );
-		$this->acf( array( 'field_rooms' => array( 'type' => 'repeater', 'sub_fields' => array() ) ) );
+	public function test_an_original_without_a_valid_key_row_is_unresolved(): void {
+		$source      = array(
+			'heading'          => 'Nadpis',
+			'agent'            => '10',
+			'rooms_0_agent'    => '10',
+			'rooms_total'      => '5',
+			'box_agent'        => '10',
+			'old'              => '10',
+			'_old'             => 'field_deleted',
+			'price'            => '1',
+			'intro'            => 'a',
+			'_intro'           => 'field_agent',
+		);
+		$translation = array(
+			'heading'          => 'Heading',
+			'_heading'         => 'field_heading',
+			'agent'            => '20',
+			'rooms_0_agent'    => '20',
+			'rooms_total'      => '4',
+			'box_agent'        => '20',
+			'old'              => '20',
+			'_old'             => 'field_agent',
+			'price'            => '2',
+			'intro'            => 'a',
+			// Only here: the value is not Copy and stays, so its row stays too.
+			'label'            => 'Label',
+			'_label'           => 'field_heading',
+			// Only here and Copy: both go.
+			'gone'             => 'x',
+			'_gone'            => 'field_heading',
+		);
+		$this->site( $source, $translation, array( '_heading', 'agent', 'rooms_0_agent', 'rooms_total', 'box_agent', 'old', '_old', 'price', '_intro', '_label', 'gone', '_gone' ) );
+		$agent = array( 'name' => 'agent', 'type' => 'text' );
+		$this->acf( array(
+			'field_heading' => array( 'name' => 'heading', 'type' => 'text' ),
+			'field_agent'   => $agent,
+			'field_rooms'   => array( 'name' => 'rooms', 'type' => 'repeater', 'sub_fields' => array( $agent ) ),
+			'field_box'     => array( 'name' => 'box', 'type' => 'group', 'sub_fields' => array( $agent ) ),
+		) );
 		Functions\when( 'acf_get_field_groups' )->justReturn( array( array( 'key' => 'group_a' ) ) );
-		Functions\when( 'acf_get_fields' )->justReturn( array( array( 'name' => 'agent', 'key' => 'field_agent' ), array( 'name' => 'rooms', 'key' => 'field_rooms' ) ) );
+		Functions\when( 'acf_get_fields' )->justReturn( array(
+			array( 'name' => 'agent', 'key' => 'field_agent' ),
+			array( 'name' => 'rooms', 'key' => 'field_rooms' ),
+			array( 'name' => 'box', 'key' => 'field_box' ),
+		) );
 
 		$plan = new CopyFieldDriftPlan();
 
-		// `price` is no ACF field, and `_intro` is missing only in the translation.
-		$this->assertSame( array( 'price', '_intro' ), $this->drift( $plan ) );
-		$this->assertEqualsCanonicalizing( array( '_heading', 'agent', 'rooms_0_agent' ), $plan->unresolved()[1] );
+		$this->assertEqualsCanonicalizing( array( 'rooms_total', 'price', '_intro', 'gone', '_gone' ), $this->drift( $plan ) );
+		$this->assertEqualsCanonicalizing( array( '_heading', 'agent', 'rooms_0_agent', 'box_agent', 'old', '_old', '_label' ), $plan->unresolved( CopyFields::NO_KEY_ROW )[1] );
 	}
 
 	#[PreserveGlobalState( false )]
