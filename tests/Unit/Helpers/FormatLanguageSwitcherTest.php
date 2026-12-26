@@ -100,4 +100,53 @@ class FormatLanguageSwitcherTest extends HelpersTestCase {
 
 		unset( $GLOBALS['sitepress'] );
 	}
+
+	/**
+	 * With Twig autoescape on, the template escapes. Data that arrives already
+	 * escaped would print `&amp;#038;` in the href.
+	 */
+	public function test_returns_unescaped_data_when_asked_for_raw(): void {
+		$this->assertSame(
+			[ 'https://example.com/?a=1&lang=en', 'https://example.com/en/?x=1&y=2', 'A & B' ],
+			$this->switcherItem( true )
+		);
+	}
+
+	public function test_returns_escaped_data_by_default(): void {
+		$this->assertSame(
+			[ 'https://example.com/?a=1&#038;lang=en', 'https://example.com/en/?x=1&#038;y=2', 'A &amp; B' ],
+			$this->switcherItem( false )
+		);
+	}
+
+	/**
+	 * @return array{0: string, 1: string, 2: string} url, home_url, title.
+	 */
+	private function switcherItem( bool $raw ): array {
+		Functions\when( 'defined' )->justReturn( true );
+		Functions\when( 'esc_url' )->alias( static fn ( string $s ): string => str_replace( '&', '&#038;', $s ) );
+		Functions\when( 'esc_url_raw' )->returnArg();
+		Functions\when( 'esc_html' )->alias( static fn ( string $s ): string => htmlspecialchars( $s ) );
+		Functions\when( 'apply_filters' )->alias( static fn ( string $hook, mixed $value = null ): mixed => match ( $hook ) {
+			'wpml_active_languages' => [
+				'en' => [
+					'language_code' => 'en',
+					'native_name'   => 'A & B',
+					'url'           => 'https://example.com/?a=1&lang=en',
+					'active'        => 1,
+				],
+			],
+			default => $value,
+		} );
+		$GLOBALS['sitepress'] = new class {
+			public function language_url( string $code ): string {
+				return "https://example.com/{$code}/?x=1&y=2";
+			}
+		};
+
+		$item = ( $raw ? Helpers::formatLanguageSwitcher( true ) : Helpers::formatLanguageSwitcher() )[0];
+		unset( $GLOBALS['sitepress'] );
+
+		return [ $item['url'], $item['home_url'], $item['title'] ];
+	}
 }

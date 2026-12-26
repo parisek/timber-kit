@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- `StarterBase::$twig_autoescape` (default `false`) escapes every value a Twig template prints, like the styleguide's
+  `twig_options: {autoescape: html}`. Timber builds Twig with escaping off, so `href="{{ item.url }}"` prints a quote
+  that closes the attribute. With the flag on, templates mark intended HTML with `|raw`. `|typography` output is still
+  not escaped. Before you turn it on, follow the checklist in the README ("Twig autoescape"). With the flag off nothing changes (#269).
+- `Helpers::formatLanguageSwitcher( true )` returns plain values instead of HTML-escaped ones, for templates that escape on
+  print. The default stays escaped (#269).
+
 ## [1.74.0] - 2026-12-25
 
 ### Added
