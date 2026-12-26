@@ -38,6 +38,9 @@ final class CopyFieldDriftPlan {
 	/** @var array<int, array<int|string, list<Drift>>> Source id => meta key => differences. */
 	private array $by_key = array();
 
+	/** @var array<int, array<int|string, list<string>>> The original's `_<key>` rows, by the same keys. */
+	private array $key_rows = array();
+
 	/** @var array<int, true> */
 	private array $sources = array();
 
@@ -89,17 +92,20 @@ final class CopyFieldDriftPlan {
 				continue;
 			}
 			array_push( $this->drifted, ...$drifted );
-			$this->by_key[ $source ][ $key ] = $drifted;
+			$this->by_key[ $source ][ $key ]   = $drifted;
+			$this->key_rows[ $source ][ $key ] = $source_meta[ '_' . $key ] ?? array();
 		}
 	}
 
 	/**
 	 * Does another scan show the same difference for this key, value by value?
+	 * The original's ACF key row counts too: it decides how ids are translated.
 	 */
 	public function agreesWith( self $other, int $source, string $key ): bool {
 		$drift = $this->by_key[ $source ][ $key ] ?? array();
 
-		return array() !== $drift && $drift === ( $other->by_key[ $source ][ $key ] ?? array() );
+		return array() !== $drift && $drift === ( $other->by_key[ $source ][ $key ] ?? array() )
+			&& $this->key_rows[ $source ][ $key ] === $other->key_rows[ $source ][ $key ];
 	}
 
 	/**

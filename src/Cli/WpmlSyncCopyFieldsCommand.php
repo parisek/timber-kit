@@ -171,15 +171,19 @@ class WpmlSyncCopyFieldsCommand {
 		$no_key_row = $plan->unresolved( CopyFields::NO_KEY_ROW );
 		if ( array() !== $no_key_row ) {
 			\WP_CLI::warning( sprintf(
-				'Skipped %s: the original has no valid ACF key row, so WPML cannot tell the field type. `wp timber-kit acf-key-rows` adds a missing row for top-level fields.',
+				'Skipped %s: the original has no ACF key row, or the row names another or a deleted field, so WPML cannot tell the field type. Save the original in the editor, or add missing top-level rows with `wp timber-kit acf-key-rows`.',
 				self::describe( $no_key_row )
 			) );
+		}
+		$ids = $plan->unresolved( CopyFields::UNTRANSLATED_IDS );
+		if ( array() !== $ids ) {
+			\WP_CLI::warning( sprintf( 'Skipped %s: the field holds ids and nothing translates them while WPML copies. For an ACF field, activate ACFML.', self::describe( $ids ) ) );
 		}
 		$links = $plan->unresolved( CopyFields::REWRITTEN_LINK );
 		if ( array() !== $links ) {
 			\WP_CLI::log( sprintf( 'Not compared: %s. ACFML before 5 rewrites a link to the translated page, so a difference can be right.', self::describe( $links ) ) );
 		}
-		$unresolved = $no_key_row + $links;
+		$unresolved = $no_key_row + $ids + $links;
 
 		$drifted = $plan->drifted();
 		if ( array() === $drifted ) {

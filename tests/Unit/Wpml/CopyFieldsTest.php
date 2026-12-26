@@ -130,7 +130,7 @@ class CopyFieldsTest extends TestCase {
 	public function test_ids_are_translated_by_field_type(): void {
 		$ids = array( 'agent' => '10', '_agent' => 'field_agent', 'cloned' => '10', '_cloned' => 'field_clone_field_agent', '_thumbnail_id' => '10', 'count' => '10' );
 		$this->site( $ids, array_merge( $ids, array( 'agent' => '20', 'cloned' => '20', '_thumbnail_id' => '20', 'count' => '20' ) ), array_keys( $ids ) );
-		$this->acf( array( 'field_agent' => array( 'type' => 'post_object' ) ) );
+		$this->acf( array( 'field_clone' => array( 'type' => 'clone' ), 'field_agent' => array( 'type' => 'post_object' ) ) );
 		Functions\when( 'get_post_type' )->justReturn( 'agent' );
 		Filters\expectApplied( 'wpml_object_id' )->andReturnUsing( static fn ( int $id, string $type, bool $original, string $language ): int => 10 === $id && 'cs' === $language ? 20 : $id );
 
@@ -140,9 +140,9 @@ class CopyFieldsTest extends TestCase {
 	#[PreserveGlobalState( false )]
 	#[RunInSeparateProcess]
 	public function test_wpml_4_link_is_reported_only_when_one_side_is_empty(): void {
-		$source = array( 'cta' => serialize( array( 'url' => '/flat/' ) ), '_cta' => 'field_cta', 'more' => serialize( array( 'url' => '/flat/' ) ), '_more' => 'field_cta' );
-		$this->site( $source, array( 'cta' => serialize( array( 'url' => '/cs/byt/' ) ), '_cta' => 'field_cta', '_more' => 'field_cta' ), array( 'cta', 'more' ) );
-		$this->acf( array( 'field_cta' => array( 'type' => 'link' ) ) );
+		$source = array( 'cta' => serialize( array( 'url' => '/flat/' ) ), '_cta' => 'field_cta', 'more' => serialize( array( 'url' => '/flat/' ) ), '_more' => 'field_more' );
+		$this->site( $source, array( 'cta' => serialize( array( 'url' => '/cs/byt/' ) ), '_cta' => 'field_cta', '_more' => 'field_more' ), array( 'cta', 'more' ) );
+		$this->acf( array( 'field_cta' => array( 'name' => 'cta', 'type' => 'link' ), 'field_more' => array( 'name' => 'more', 'type' => 'link' ) ) );
 
 		$plan = new CopyFieldDriftPlan();
 		$this->assertSame( array( 'more' ), $this->drift( $plan ) );
@@ -153,7 +153,7 @@ class CopyFieldsTest extends TestCase {
 	#[RunInSeparateProcess]
 	public function test_a_link_is_compared_when_acfml_copies_it_unchanged(): void {
 		$this->site( array( 'cta' => serialize( array( 'url' => '/a/' ) ), '_cta' => 'field_cta' ), array( 'cta' => serialize( array( 'url' => '/b/' ) ), '_cta' => 'field_cta' ), array( 'cta' ) );
-		$this->acf( array( 'field_cta' => array( 'type' => 'link' ) ) );
+		$this->acf( array( 'field_cta' => array( 'name' => 'cta', 'type' => 'link' ), 'field_more' => array( 'name' => 'more', 'type' => 'link' ) ) );
 		Functions\when( 'wpml_resolve_custom_field_preferences' )->justReturn( array() );
 
 		$this->assertSame( array( 'cta' ), $this->drift() );
@@ -172,7 +172,13 @@ class CopyFieldsTest extends TestCase {
 			'_old'             => 'field_deleted',
 			'price'            => '1',
 			'intro'            => 'a',
-			'_intro'           => 'field_agent',
+			'_intro'           => 'field_intro',
+			// The row names a field that exists, but not this one.
+			'swapped'          => '10',
+			'_swapped'         => 'field_heading',
+			// The clone is gone, the field in it is not.
+			'clone_agent'      => '10',
+			'_clone_agent'     => 'field_deleted_field_agent',
 		);
 		$translation = array(
 			'heading'          => 'Heading',
@@ -185,6 +191,8 @@ class CopyFieldsTest extends TestCase {
 			'_old'             => 'field_agent',
 			'price'            => '2',
 			'intro'            => 'a',
+			'swapped'          => '20',
+			'clone_agent'      => '20',
 			// Only here: the value is not Copy and stays, so its row stays too.
 			'label'            => 'Label',
 			'_label'           => 'field_heading',
@@ -192,10 +200,11 @@ class CopyFieldsTest extends TestCase {
 			'gone'             => 'x',
 			'_gone'            => 'field_heading',
 		);
-		$this->site( $source, $translation, array( '_heading', 'agent', 'rooms_0_agent', 'rooms_total', 'box_agent', 'old', '_old', 'price', '_intro', '_label', 'gone', '_gone' ) );
+		$this->site( $source, $translation, array( '_heading', 'agent', 'rooms_0_agent', 'rooms_total', 'box_agent', 'old', '_old', 'price', '_intro', '_label', 'gone', '_gone', 'swapped', '_swapped', 'clone_agent' ) );
 		$agent = array( 'name' => 'agent', 'type' => 'text' );
 		$this->acf( array(
 			'field_heading' => array( 'name' => 'heading', 'type' => 'text' ),
+			'field_intro'   => array( 'name' => 'intro', 'type' => 'text' ),
 			'field_agent'   => $agent,
 			'field_rooms'   => array( 'name' => 'rooms', 'type' => 'repeater', 'sub_fields' => array( $agent ) ),
 			'field_box'     => array( 'name' => 'box', 'type' => 'group', 'sub_fields' => array( $agent ) ),
@@ -210,7 +219,26 @@ class CopyFieldsTest extends TestCase {
 		$plan = new CopyFieldDriftPlan();
 
 		$this->assertEqualsCanonicalizing( array( 'rooms_total', 'price', '_intro', 'gone', '_gone' ), $this->drift( $plan ) );
-		$this->assertEqualsCanonicalizing( array( '_heading', 'agent', 'rooms_0_agent', 'box_agent', 'old', '_old', '_label' ), $plan->unresolved( CopyFields::NO_KEY_ROW )[1] );
+		$this->assertEqualsCanonicalizing( array( '_heading', 'agent', 'rooms_0_agent', 'box_agent', 'old', '_old', '_label', 'swapped', '_swapped', 'clone_agent' ), $plan->unresolved( CopyFields::NO_KEY_ROW )[1] );
+	}
+
+	#[PreserveGlobalState( false )]
+	#[RunInSeparateProcess]
+	public function test_ids_are_repaired_only_when_something_translates_them(): void {
+		$this->site(
+			array( 'agent' => '10', '_agent' => 'field_agent', '_thumbnail_id' => '10' ),
+			array( 'agent' => '30', '_agent' => 'field_agent', '_thumbnail_id' => '30' ),
+			array( 'agent', '_agent', '_thumbnail_id' )
+		);
+		$this->acf( array( 'field_agent' => array( 'name' => 'agent', 'type' => 'post_object' ) ) );
+		Functions\when( 'get_post_type' )->justReturn( 'agent' );
+
+		$plan = new CopyFieldDriftPlan();
+		$this->assertSame( array(), $this->drift( $plan ) );
+		$this->assertSame( array( 1 => array( 'agent', '_thumbnail_id' ) ), $plan->unresolved( CopyFields::UNTRANSLATED_IDS ) );
+
+		eval( 'class WPML_ACF_Worker {}' ); // phpcs:ignore Squiz.PHP.Eval.Discouraged -- ACFML's class.
+		$this->assertSame( array( 'agent' ), $this->drift() );
 	}
 
 	#[PreserveGlobalState( false )]

@@ -828,13 +828,17 @@ wp timber-kit wpml-sync-copy-fields --apply --post=1651    # one original and it
 - **What it accepts as equal:** the id of the translated object in a reference
   field, a missing row against an empty one, and `5` against `"5"`.
 - **What it skips:** an ACF value whose original has no `_<name>` key row, or one
-  that names a deleted field. ACFML cannot tell the field type there and would
+  that names another or a deleted field. ACFML cannot tell the field type there and would
   write a wrong id. WPML writes a field to all translations at once, so the field
   is skipped in all of them. The command names these fields; run
-  `wp timber-kit acf-key-rows --apply` first, it adds the missing top-level rows.
+  `wp timber-kit acf-key-rows --apply` first, it adds the missing top-level rows. Fields that hold ids are also
+  skipped when ACFML is not active, because nothing translates the ids then.
 - **What it leaves alone:** a field whose values changed between the report and the
   write. The command ends with an error; run it again.
 - **`--apply` needs a scope:** `--post`, `--post_type` or `--all`.
+- **WPML writes a repaired field to all translations**, also to those that match.
+  For an image field it stores the original's id there. ACFML translates it when
+  ACF reads the field; code that reads the raw meta gets the original's id.
 - **`--apply` can delete.** A value that only the translation has is deleted, as
   WPML does on a post save. The report counts these. Read it first.
 - **How it writes:** through WPML (`wpml_sync_custom_field`), one field at a

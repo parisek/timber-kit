@@ -152,6 +152,9 @@ class CopyFieldDriftPlanTest extends TestCase {
 		$this->assertFalse( $report->agreesWith( $scan( array(), array( '2' ), array( '5' ) ), 1, 'a' ), 'the original lost its value' );
 		$this->assertFalse( $report->agreesWith( $scan( array( '5' ), array( '3' ), array( '5' ) ), 1, 'a' ), 'the translation changed' );
 		$this->assertFalse( $report->agreesWith( $scan( array( '5' ), array( '2' ), array( '6' ) ), 1, 'a' ), 'a matching translation changed' );
+		$other_field = new CopyFieldDriftPlan();
+		$other_field->add( 1, array( 'a' => array( '5' ), '_a' => array( 'field_b' ) ), self::target( 2, array( 'a' => array( '2' ) ) ) + self::target( 3, array( 'a' => array( '5' ) ) ), array( 'a' ), static fn ( string $key, mixed $value ): mixed => $value );
+		$this->assertFalse( $report->agreesWith( $other_field, 1, 'a' ), 'the key row changed' );
 		$this->assertFalse( $report->agreesWith( new CopyFieldDriftPlan(), 1, 'a' ) );
 		$this->assertFalse( $report->agreesWith( $report, 1, 'b' ) );
 	}

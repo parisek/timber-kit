@@ -24,11 +24,16 @@ use Parisek\TimberKit\Helpers;
  */
 class CopyFields {
 
-	/** The original holds an ACF value whose key row is missing or names no field. */
+	/** The original holds an ACF value whose key row is missing or names no field of that name. */
 	public const NO_KEY_ROW = 'no_key_row';
 
 	/** ACFML before 5 may have rewritten the link while it copied. */
 	public const REWRITTEN_LINK = 'rewritten_link';
+
+	/** Nothing translates the ids in this field while WPML copies it. */
+	public const UNTRANSLATED_IDS = 'untranslated_ids';
+
+	private const REFERENCE_TYPES = array( 'image', 'file', 'gallery', 'post_object', 'relationship', 'page_link', 'taxonomy' );
 
 	/** Reference fields outside ACF: meta key => ACF-like field. */
 	private const CORE_REFERENCES = array( '_thumbnail_id' => array( 'type' => 'image' ) );
@@ -221,7 +226,7 @@ class CopyFields {
 	 * Why a sync of this key could write a wrong value, or null.
 	 *
 	 * ACFML reads the field type through the original's `_<name>` key row. When
-	 * the row is missing or names no field, a sync writes the source language's
+	 * the row is missing or names another field, a sync writes the source language's
 	 * id over a translated one, and a sync of the row itself replaces or deletes
 	 * the translation's valid row. `wp timber-kit acf-key-rows` adds a missing one.
 	 *
@@ -237,19 +242,26 @@ class CopyFields {
 			// stays, because it is not Copy, still needs it.
 			$valid = '' === $own
 				? ! isset( $from[ $name ] ) && in_array( $name, $copy_keys, true )
-				: array() !== $this->acfField( $own );
+				: array() !== $this->fieldNamed( $name, $own );
 			return $valid ? null : self::NO_KEY_ROW;
 		}
 
 		if ( ! isset( $from[ $key ] ) ) {
 			return null;
 		}
+		if ( isset( self::CORE_REFERENCES[ $key ] ) ) {
+			return self::UNTRANSLATED_IDS;
+		}
 
 		$row = $from[ '_' . $key ][0] ?? '';
 		if ( self::isKeyRow( $row ) ) {
-			$field = $this->acfField( $row );
+			$field = $this->fieldNamed( $key, $row );
 			if ( array() === $field ) {
 				return self::NO_KEY_ROW;
+			}
+			// ACFML translates the ids after WPML has copied them.
+			if ( in_array( $field['type'] ?? '', self::REFERENCE_TYPES, true ) && ! class_exists( '\WPML_ACF_Worker' ) ) {
+				return self::UNTRANSLATED_IDS;
 			}
 			// Two filled links may differ and both be right.
 			return 'link' === ( $field['type'] ?? '' )
@@ -261,6 +273,19 @@ class CopyFields {
 		}
 
 		return self::hasKeyRow( $metas, '_' . $key ) || $this->isFieldOf( $source_id, $key ) ? self::NO_KEY_ROW : null;
+	}
+
+	/**
+	 * The field, when it can own this meta key. In a repeater, group or clone the
+	 * key ends with the field's name.
+	 *
+	 * @return array<string, mixed> Empty when it cannot.
+	 */
+	private function fieldNamed( string $meta_key, string $field_key ): array {
+		$field = $this->acfField( $field_key );
+		$name  = (string) ( $field['name'] ?? '' );
+
+		return '' !== $name && ( $meta_key === $name || str_ends_with( $meta_key, '_' . $name ) ) ? $field : array();
 	}
 
 	private static function isKeyRow( string $value ): bool {
@@ -387,16 +412,17 @@ class CopyFields {
 	 * @return array<string, mixed> Empty when ACF does not know the key.
 	 */
 	private function acfField( string $field_key ): array {
-		// A cloned field stores `field_<clone>_field_<field>`; the last one is the field.
-		$pos = strrpos( $field_key, 'field_' );
-		if ( ! str_starts_with( $field_key, 'field_' ) || false === $pos || ! function_exists( 'acf_get_field' ) ) {
+		if ( ! self::isKeyRow( $field_key ) || ! function_exists( 'acf_get_field' ) ) {
 			return array();
 		}
 
 		if ( ! isset( $this->fields[ $field_key ] ) ) {
 			$field = acf_get_field( $field_key );
-			if ( ! is_array( $field ) && $pos > 0 ) {
-				$field = acf_get_field( substr( $field_key, $pos ) );
+			$pos   = (int) strrpos( $field_key, '_field_' );
+			// A cloned field stores `field_<clone>_field_<field>`. The clone has to
+			// exist too: the last part alone also matches a deleted clone.
+			if ( ! is_array( $field ) && $pos > 0 && array() !== $this->acfField( substr( $field_key, 0, $pos ) ) ) {
+				$field = acf_get_field( substr( $field_key, $pos + 1 ) );
 			}
 			$this->fields[ $field_key ] = is_array( $field ) ? $field : array();
 		}
