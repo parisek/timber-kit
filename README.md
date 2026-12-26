@@ -805,6 +805,63 @@ Applying newly-translatable keys triggers WPML's ProcessNewTranslatableFields
 background task — affected translations get flagged as needing update, which
 is the point: translators see the previously invisible backlog.
 
+### WPML Copy field sync
+
+WPML copies a field marked Copy to the translations when the original is saved.
+A writer that bypasses the save (an importer, a WP-CLI script, a migration in
+`wp timber-kit updates`) can leave the translations with the old value, and
+nothing reports it. `wp timber-kit acfml-sync-preferences` repairs what WPML
+knows about the fields; this command repairs the **values**.
+
+```bash
+wp timber-kit wpml-sync-copy-fields                        # report: original and translated value of each difference
+wp timber-kit wpml-sync-copy-fields --apply --all          # copy the original values
+wp timber-kit wpml-sync-copy-fields --post_type=flat
+wp timber-kit wpml-sync-copy-fields --apply --post=1651    # one original and its translations
+```
+
+- **What it compares:** the keys WPML marks Copy, on originals and their
+  translations. That includes repeater rows WPML 5 resolves at runtime, and
+  translations in an inactive language, because WPML writes to them too. Fields
+  marked Translate are never reported. Attachments are scanned only with
+  `--post_type=attachment`.
+- **What it accepts as equal:** the id of the translated object in a reference
+  field, a missing row against an empty one, and `5` against `"5"`.
+- **What it skips:** an ACF value whose original has no `_<name>` key row, or one
+  that names another or a deleted field. ACFML cannot tell the field type there and would
+  write a wrong id. WPML writes a field to all translations at once, so the field
+  is skipped in all of them. The command names these fields; run
+  `wp timber-kit acf-key-rows --apply` first, it adds the missing top-level rows. Fields that hold ids are also
+  skipped when nothing translates the ids: without ACFML, and for a clone inside a
+  repeater, group or flexible content when the cloned field's key has an
+  underscore after `field_` (`field_src_agent`), which ACFML does not find.
+- **What it leaves alone:** a field whose values changed between the report and the
+  write. The command ends with an error; run it again.
+- **`--apply` needs a scope:** `--post`, `--post_type` or `--all`.
+- **WPML writes a repaired field to all translations**, also to those that match.
+  For an image field it stores the original's id there. ACFML translates it when
+  ACF reads the field; code that reads the raw meta gets the original's id.
+- **`--apply` can delete.** A value that only the translation has is deleted, as
+  WPML does on a post save. The report counts these. Read it first.
+- **How it writes:** through WPML (`wpml_sync_custom_field`), one field at a
+  time, always from the original, so ACFML translates the ids. WPML and ACFML
+  callbacks run as on a save: a taxonomy field that saves terms also sets them, and
+  a bidirectional field also updates the linked post. The command then compares
+  again and ends with an error when a difference is left.
+- **What it does not find:** a reference that still holds the source language's
+  id. The rows are equal, and WPML 5 and 6 would not repair it. On WPML 4 a link
+  field with a value on both sides is not compared, because ACFML 2 rewrites the
+  URL while it copies.
+
+Clear the page cache after `--apply`. Scope is postmeta of the current site; on
+multisite run per-site via `wp --url=…`. In a deploy, run the report without
+`--apply` after `acfml-sync-preferences`.
+
+**Site Health** (with `$site_health`, only where WPML runs): the
+`wpml_copy_field_drift` check compares the 500 last modified originals and shows
+the first differences. A script that writes only meta does not change the
+modified date, so above 500 originals the check says that it saw only a part.
+
 ## Block data migrations
 
 A field-shape change on a deployed block leaves the stored content behind: the
@@ -993,6 +1050,7 @@ of these went undocumented for several releases.
 | `wp timber-kit convert-utf8mb4` | Converts legacy `utf8` tables and columns to `utf8mb4`. |
 | `wp timber-kit acf-key-rows` | Finds ACF values without their `_<name>` key row, which `Helpers::formatFields()` cannot see. Dry-run by default, `--apply` to add the rows. See § ACF key rows. |
 | `wp timber-kit acfml-sync-preferences` | Reconciles WPML translation preferences for programmatically written ACF meta. See § ACFML preference sync. |
+| `wp timber-kit wpml-sync-copy-fields` | Finds translations whose Copy fields no longer match the original. Dry-run by default, `--apply` to copy the original values. See § WPML Copy field sync. |
 | `wp timber-kit wpml-cleanup-theme-domain` | Purges WPML String Translation rows and compiled files left behind for a text domain that is no longer registered with ST. See § WPML theme-domain cleanup. |
 | `wp timber-kit wpml-block-override-audit` | Lists the published pages `$wpml_block_override_skip_wp_editor` would change. Read-only. See § Auditing pages translated in the WordPress editor. |
 | `wp timber-kit outage-screen` | Installs the drop-ins that serve the theme's prerendered outage screen. See § Outage screen. |
@@ -1000,7 +1058,7 @@ of these went undocumented for several releases.
 | `wp timber-kit clear-image-cache` | Deletes resizer derivatives so they regenerate: all, one `--format`, or selected images by attachment ID or file name. Dry-run by default, `--apply` to delete. See § Clearing the image cache. |
 | `wp timber-kit regenerate-image-cache` | Re-encodes resizer derivatives at their existing paths, so none of them is ever missing. Dry-run by default, `--apply` to write. See § Regenerating the image cache. |
 
-Write flags differ between commands: `acf-key-rows`, `migrate-image-cache`, `rescale-originals`, `clear-image-cache` and `regenerate-image-cache` write only with `--apply`; `wpml-block-override-audit` only reads; the others write by default and take `--dry-run`. Check `wp help timber-kit <command>`.
+Write flags differ between commands: `acf-key-rows`, `wpml-sync-copy-fields`, `migrate-image-cache`, `rescale-originals`, `clear-image-cache` and `regenerate-image-cache` write only with `--apply`; `wpml-block-override-audit` only reads; the others write by default and take `--dry-run`. Check `wp help timber-kit <command>`.
 
 ---
 
