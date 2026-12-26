@@ -352,8 +352,9 @@ class StarterBase extends Site {
 	 *
 	 * Opt-in because it changes rendered output: a value that carries HTML and
 	 * is printed without `|raw` shows its tags as text, and
-	 * `{{ site.language_attributes }}` needs `|raw`. `|typography` is declared
-	 * HTML-safe and is NOT escaped. Checklist: README, "Twig autoescape".
+	 * `{{ site.language_attributes }}` needs `|raw`. `|typography` escapes its
+	 * input too, so rich text is `|raw|typography`. Checklist: README, "Twig
+	 * autoescape".
 	 */
 	protected bool $twig_autoescape = false;
 
@@ -2517,7 +2518,7 @@ class StarterBase extends Site {
 			$twig->getRuntime( EscaperRuntime::class )->addSafeClass( AttributeCollection::class, [ 'html' ] );
 		}
 		$typography_settings = get_template_directory() . '/static/' . $this->typography_config;
-		$twig->addExtension( new TypographyExtension( $typography_settings, $this->typography_locale_resolver() ) );
+		$twig->addExtension( new TypographyExtension( $typography_settings, $this->typography_locale_resolver(), escape_input: $this->twig_autoescape ) );
 		$twig->addExtension( new StringExtension() );
 		$cloner = new VarCloner();
 		$twig->addExtension( new DumpExtension( $cloner ) );

@@ -6,6 +6,7 @@ namespace Tests\Unit\StarterBase;
 
 use Brain\Monkey\Functions;
 use Parisek\TimberKit\StarterBase;
+use Parisek\Twig\TypographyExtension;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Unit\StarterBaseTestCase;
 use Twig\Environment;
@@ -160,8 +161,20 @@ class TwigAutoescapeTest extends StarterBaseTestCase {
 		$this->assertSame( $off, $this->environment( true, $templates )->render( 't', $context ) );
 	}
 
+	/**
+	 * The filter is HTML-safe, so Twig escapes its input only when the extension
+	 * asks for it.
+	 */
+	public function test_typography_escapes_its_input_only_with_the_flag(): void {
+		foreach ( [ [ false, null ], [ true, 'html' ] ] as [ $flag, $expected ] ) {
+			$extension = $this->environment( $flag, [] )->getExtension( TypographyExtension::class );
+
+			$this->assertSame( $expected, $extension->getFilters()[0]->getPreEscape() );
+		}
+	}
+
 	public function test_typography_filter_is_declared_html_safe(): void {
-		$filters = ( new \Parisek\Twig\TypographyExtension() )->getFilters();
+		$filters = ( new TypographyExtension() )->getFilters();
 
 		$this->assertSame( 'typography', $filters[0]->getName() );
 		$this->assertSame( [ 'html' ], $filters[0]->getSafe( new Nodes() ) );
