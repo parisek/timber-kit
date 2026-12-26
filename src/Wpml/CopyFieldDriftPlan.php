@@ -56,7 +56,7 @@ final class CopyFieldDriftPlan {
 	 * @param Meta                                             $source_meta  Meta key => raw rows.
 	 * @param array<int, array{language: string, meta: Meta}>  $translations By translation id.
 	 * @param list<string>                                     $copy_keys    Keys WPML copies.
-	 * @param \Closure(string, mixed, string): mixed           $translate    Key, source value, language: the value with its ids translated; any other value unchanged.
+	 * @param \Closure(string, mixed, string): mixed           $translate    Key, source value, language: the value as WPML and ACFML store it there; unchanged where they only copy.
 	 * @param (\Closure(string): (string|null))|null           $unresolved   Asked only about a key that differs: why a sync could write a wrong value, or null.
 	 */
 	public function add( int $source, array $source_meta, array $translations, array $copy_keys, \Closure $translate, ?\Closure $unresolved = null ): void {
@@ -72,9 +72,6 @@ final class CopyFieldDriftPlan {
 					continue;
 				}
 				if ( self::sameRows( $from, $to, static fn ( mixed $value ): mixed => $translate( $key, $value, $target['language'] ) ) ) {
-					continue;
-				}
-				if ( str_starts_with( $key, '_' ) && 1 === count( $from ) && 1 === count( $to ) && self::sameFieldKey( $from[0], $to[0] ) ) {
 					continue;
 				}
 				$drifted[] = array(
@@ -99,14 +96,6 @@ final class CopyFieldDriftPlan {
 			$this->by_key[ $source ][ $key ]   = $drifted;
 			$this->key_rows[ $source ][ $key ] = $source_meta[ '_' . $key ] ?? array();
 		}
-	}
-
-	/**
-	 * Do both keys name the same ACF field, one with the clone in front?
-	 */
-	public static function sameFieldKey( string $one, string $other ): bool {
-		return str_starts_with( $one, 'field_' ) && str_starts_with( $other, 'field_' )
-			&& ( $one === $other || str_ends_with( $one, '_' . $other ) || str_ends_with( $other, '_' . $one ) );
 	}
 
 	/**

@@ -34,8 +34,8 @@ class CopyFieldsTest extends TestCase {
 	/**
 	 * Post 1 with the Czech translation 2, and WPML's stored Copy keys.
 	 *
-	 * @param array<string, string> $source
-	 * @param array<string, string> $translation
+	 * @param array<string, string|list<string>> $source      One value or several rows.
+	 * @param array<string, string|list<string>> $translation
 	 * @param list<string>          $copy
 	 */
 	private function site( array $source, array $translation, array $copy ): void {
@@ -50,7 +50,9 @@ class CopyFieldsTest extends TestCase {
 		$rows = array();
 		foreach ( array( 1 => $source, 2 => $translation ) as $id => $meta ) {
 			foreach ( $meta as $key => $value ) {
-				$rows[] = (object) array( 'post_id' => (string) $id, 'meta_key' => $key, 'meta_value' => $value );
+				foreach ( (array) $value as $row ) {
+					$rows[] = (object) array( 'post_id' => (string) $id, 'meta_key' => $key, 'meta_value' => $row );
+				}
 			}
 		}
 		$GLOBALS['wpdb'] = new class( $rows ) {
@@ -279,6 +281,67 @@ class CopyFieldsTest extends TestCase {
 
 		$this->assertEqualsCanonicalizing( array( 'rep_0_a', 'rep_0_title', 'pre_c', 'rep_0_empty_b' ), $this->drift( $plan ) );
 		$this->assertSame( array( 1 => array( 'rep_0_b' ) ), $plan->unresolved( CopyFields::UNTRANSLATED_IDS ) );
+	}
+
+	/**
+	 * ACFML writes the short key of a cloned field. The same ending on a key ACF
+	 * knows as a whole is another field.
+	 */
+	#[PreserveGlobalState( false )]
+	#[RunInSeparateProcess]
+	public function test_only_the_short_key_of_a_clone_is_the_same_row(): void {
+		$this->site(
+			array( '_rep_0_a' => 'field_rep_field_64a1b2', '_flex_0_item' => 'field_photo_field_item' ),
+			array( '_rep_0_a' => 'field_64a1b2', '_flex_0_item' => 'field_item' ),
+			array( '_rep_0_a', '_flex_0_item' )
+		);
+		$this->acf( array(
+			'field_rep'              => array( 'name' => 'clone', 'type' => 'clone' ),
+			'field_64a1b2'           => array( 'name' => 'a', 'type' => 'post_object' ),
+			'field_photo_field_item' => array( 'name' => 'item', 'type' => 'image' ),
+			'field_item'             => array( 'name' => 'item', 'type' => 'text' ),
+		) );
+
+		$this->assertSame( array( '_flex_0_item' ), $this->drift() );
+	}
+
+	/**
+	 * ACFML would find an unrelated field under the short key, and a key row whose
+	 * first part is no clone names nothing.
+	 */
+	#[PreserveGlobalState( false )]
+	#[RunInSeparateProcess]
+	public function test_colliding_field_keys_are_left_alone(): void {
+		$rows = array( '_rep_0_agent' => 'field_kk_field_shared_field_agent', '_box_agent' => 'field_text_field_shared_field_agent' );
+		$this->site(
+			$rows + array( 'rep_0_agent' => '10', 'box_agent' => '10' ),
+			$rows + array( 'rep_0_agent' => '30', 'box_agent' => '30' ),
+			array( 'rep_0_agent', 'box_agent' )
+		);
+		$this->acf( array(
+			'field_kk'                 => array( 'name' => 'kk', 'type' => 'clone' ),
+			'field_text'               => array( 'name' => 'text', 'type' => 'text' ),
+			'field_shared_field_agent' => array( 'name' => 'agent', 'type' => 'post_object' ),
+			'field_agent'              => array( 'name' => 'agent', 'type' => 'text' ),
+		) );
+		Functions\when( 'get_post_type' )->justReturn( 'agent' );
+		eval( 'class WPML_ACF_Worker {}' ); // phpcs:ignore Squiz.PHP.Eval.Discouraged -- ACFML's class.
+
+		$plan = new CopyFieldDriftPlan();
+
+		$this->assertSame( array(), $this->drift( $plan ) );
+		$this->assertSame( array( 1 => array( 'rep_0_agent' ) ), $plan->unresolved( CopyFields::UNTRANSLATED_IDS ) );
+		$this->assertSame( array( 1 => array( 'box_agent' ) ), $plan->unresolved( CopyFields::NO_KEY_ROW ) );
+	}
+
+	#[PreserveGlobalState( false )]
+	#[RunInSeparateProcess]
+	public function test_an_id_behind_an_empty_first_row_is_seen(): void {
+		$this->site( array( '_thumbnail_id' => array( '', '10' ) ), array( '_thumbnail_id' => '30' ), array( '_thumbnail_id' ) );
+		$plan = new CopyFieldDriftPlan();
+
+		$this->assertSame( array(), $this->drift( $plan ) );
+		$this->assertSame( array( 1 => array( '_thumbnail_id' ) ), $plan->unresolved( CopyFields::UNTRANSLATED_IDS ) );
 	}
 
 	#[PreserveGlobalState( false )]

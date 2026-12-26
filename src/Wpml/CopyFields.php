@@ -41,8 +41,8 @@ class CopyFields {
 	/** @var array<string, bool> */
 	private array $is_copy = array();
 
-	/** @var array<string, array<string, mixed>> */
-	private array $fields = array();
+	/** @var array<string, string|null> */
+	private array $found_keys = array();
 
 	/** @var array<string, true>|null */
 	private ?array $stored = null;
@@ -170,7 +170,9 @@ class CopyFields {
 				$from,
 				$targets,
 				$copy_keys,
-				fn ( string $key, mixed $value, string $language ): mixed => Helpers::remapWpmlReference( $value, $this->field( $key, $from, $metas ), $language ),
+				fn ( string $key, mixed $value, string $language ): mixed => str_starts_with( $key, '_' ) && is_string( $value ) && self::isKeyRow( $value )
+					? $this->foundKey( $value ) ?? $value
+					: Helpers::remapWpmlReference( $value, $this->field( $key, $from, $metas ), $language ),
 				fn ( string $key ): ?string => $this->unresolvedReason( $source_id, $key, $from, $metas, $copy_keys )
 			);
 		}
@@ -249,8 +251,9 @@ class CopyFields {
 		if ( ! isset( $from[ $key ] ) ) {
 			return null;
 		}
+		$filled = array() !== array_filter( $from[ $key ], static fn ( string $row ): bool => '' !== $row );
 		if ( isset( self::CORE_REFERENCES[ $key ] ) ) {
-			return '' === $own ? null : self::UNTRANSLATED_IDS;
+			return $filled ? self::UNTRANSLATED_IDS : null;
 		}
 
 		$row = $from[ '_' . $key ][0] ?? '';
@@ -259,7 +262,7 @@ class CopyFields {
 			if ( array() === $field ) {
 				return self::NO_KEY_ROW;
 			}
-			if ( '' !== $own && in_array( $field['type'] ?? '', self::REFERENCE_TYPES, true ) && ! $this->acfmlFinds( $row ) ) {
+			if ( $filled && in_array( $field['type'] ?? '', self::REFERENCE_TYPES, true ) && ! $this->acfmlFinds( $row ) ) {
 				return self::UNTRANSLATED_IDS;
 			}
 			// Two filled links may differ and both be right.
@@ -282,12 +285,11 @@ class CopyFields {
 	 * without an underscore after `field_`.
 	 */
 	private function acfmlFinds( string $field_key ): bool {
-		if ( ! class_exists( '\WPML_ACF_Worker' ) || ! function_exists( 'acf_get_field' ) ) {
-			return false;
-		}
+		$found = class_exists( '\WPML_ACF_Worker' ) ? $this->foundKey( $field_key ) : null;
 
-		return is_array( acf_get_field( $field_key ) )
-			|| ( 1 === preg_match( '/(field_[a-zA-Z0-9]+)$/', $field_key, $match ) && is_array( acf_get_field( $match[1] ) ) );
+		// The last part can also be the key of an unrelated field.
+		return null !== $found
+			&& ( $found === $field_key || ( 1 === preg_match( '/(field_[a-zA-Z0-9]+)$/D', $field_key, $match ) && $found === $match[1] ) );
 	}
 
 	/**
@@ -308,7 +310,7 @@ class CopyFields {
 		}
 		$defined = $this->fieldKeys( $post_id )[ $meta_key ] ?? null;
 
-		return null === $defined || CopyFieldDriftPlan::sameFieldKey( $defined, $field_key ) ? $field : array();
+		return null === $defined || $defined === $field_key || str_ends_with( $defined, '_' . $field_key ) || str_ends_with( $field_key, '_' . $defined ) ? $field : array();
 	}
 
 	/**
@@ -441,24 +443,37 @@ class CopyFields {
 	 * @return array<string, mixed> Empty when ACF does not know the key.
 	 */
 	private function acfField( string $field_key ): array {
+		$found = $this->foundKey( $field_key );
+		$field = null === $found ? null : acf_get_field( $found );
+
+		return is_array( $field ) ? $field : array();
+	}
+
+	/**
+	 * The key under which ACF knows the field of a key row, or null.
+	 *
+	 * A clone inside a repeater, group or flexible content stores
+	 * `field_<clone>_field_<field>`, which ACF does not know as a whole. The first
+	 * part has to be a clone: the last one alone also matches a deleted clone.
+	 */
+	private function foundKey( string $field_key ): ?string {
 		if ( ! self::isKeyRow( $field_key ) || ! function_exists( 'acf_get_field' ) ) {
-			return array();
+			return null;
+		}
+		if ( array_key_exists( $field_key, $this->found_keys ) ) {
+			return $this->found_keys[ $field_key ];
 		}
 
-		if ( ! isset( $this->fields[ $field_key ] ) ) {
-			$field = acf_get_field( $field_key );
-			// A cloned field stores `field_<clone>_field_<field>`. The clone has to
-			// exist too: the last part alone also matches a deleted clone.
-			$pos = strlen( $field_key );
-			while ( ! is_array( $field ) && false !== ( $pos = strrpos( substr( $field_key, 0, $pos ), '_field_' ) ) ) {
-				if ( array() !== $this->acfField( substr( $field_key, 0, $pos ) ) ) {
-					$field = acf_get_field( substr( $field_key, $pos + 1 ) );
-				}
+		$found = is_array( acf_get_field( $field_key ) ) ? $field_key : null;
+		$pos   = strlen( $field_key );
+		while ( null === $found && false !== ( $pos = strrpos( substr( $field_key, 0, $pos ), '_field_' ) ) ) {
+			$last = substr( $field_key, $pos + 1 );
+			if ( 'clone' === ( $this->acfField( substr( $field_key, 0, $pos ) )['type'] ?? '' ) && is_array( acf_get_field( $last ) ) ) {
+				$found = $last;
 			}
-			$this->fields[ $field_key ] = is_array( $field ) ? $field : array();
 		}
 
-		return $this->fields[ $field_key ];
+		return $this->found_keys[ $field_key ] = $found;
 	}
 
 	/**
