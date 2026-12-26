@@ -832,7 +832,9 @@ wp timber-kit wpml-sync-copy-fields --apply --post=1651    # one original and it
   write a wrong id. WPML writes a field to all translations at once, so the field
   is skipped in all of them. The command names these fields; run
   `wp timber-kit acf-key-rows --apply` first, it adds the missing top-level rows. Fields that hold ids are also
-  skipped when ACFML is not active, because nothing translates the ids then.
+  skipped when nothing translates the ids: without ACFML, and for a clone inside a
+  repeater, group or flexible content when the cloned field's key has an
+  underscore after `field_` (`field_src_agent`), which ACFML does not find.
 - **What it leaves alone:** a field whose values changed between the report and the
   write. The command ends with an error; run it again.
 - **`--apply` needs a scope:** `--post`, `--post_type` or `--all`.

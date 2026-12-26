@@ -242,7 +242,7 @@ class CopyFields {
 			// stays, because it is not Copy, still needs it.
 			$valid = '' === $own
 				? ! isset( $from[ $name ] ) && in_array( $name, $copy_keys, true )
-				: array() !== $this->fieldNamed( $name, $own );
+				: array() !== $this->fieldNamed( $source_id, $name, $own );
 			return $valid ? null : self::NO_KEY_ROW;
 		}
 
@@ -250,17 +250,16 @@ class CopyFields {
 			return null;
 		}
 		if ( isset( self::CORE_REFERENCES[ $key ] ) ) {
-			return self::UNTRANSLATED_IDS;
+			return '' === $own ? null : self::UNTRANSLATED_IDS;
 		}
 
 		$row = $from[ '_' . $key ][0] ?? '';
 		if ( self::isKeyRow( $row ) ) {
-			$field = $this->fieldNamed( $key, $row );
+			$field = $this->fieldNamed( $source_id, $key, $row );
 			if ( array() === $field ) {
 				return self::NO_KEY_ROW;
 			}
-			// ACFML translates the ids after WPML has copied them.
-			if ( in_array( $field['type'] ?? '', self::REFERENCE_TYPES, true ) && ! class_exists( '\WPML_ACF_Worker' ) ) {
+			if ( '' !== $own && in_array( $field['type'] ?? '', self::REFERENCE_TYPES, true ) && ! $this->acfmlFinds( $row ) ) {
 				return self::UNTRANSLATED_IDS;
 			}
 			// Two filled links may differ and both be right.
@@ -276,16 +275,47 @@ class CopyFields {
 	}
 
 	/**
-	 * The field, when it can own this meta key. In a repeater, group or clone the
-	 * key ends with the field's name.
+	 * Does ACFML translate the ids of this field after WPML has copied them?
+	 *
+	 * For a clone inside a repeater, group or flexible content ACF knows no field
+	 * under the whole key. ACFML then looks for the last part, and only finds it
+	 * without an underscore after `field_`.
+	 */
+	private function acfmlFinds( string $field_key ): bool {
+		if ( ! class_exists( '\WPML_ACF_Worker' ) || ! function_exists( 'acf_get_field' ) ) {
+			return false;
+		}
+
+		return is_array( acf_get_field( $field_key ) )
+			|| ( 1 === preg_match( '/(field_[a-zA-Z0-9]+)$/', $field_key, $match ) && is_array( acf_get_field( $match[1] ) ) );
+	}
+
+	/**
+	 * The field, when it can own this meta key. In a repeater, a group or a
+	 * prefixed clone the key only ends with the field's name. When the field
+	 * groups define the whole key, the row has to name that field.
 	 *
 	 * @return array<string, mixed> Empty when it cannot.
 	 */
-	private function fieldNamed( string $meta_key, string $field_key ): array {
+	private function fieldNamed( int $post_id, string $meta_key, string $field_key ): array {
 		$field = $this->acfField( $field_key );
 		$name  = (string) ( $field['name'] ?? '' );
+		if ( '' !== $name && $meta_key === $name ) {
+			return $field;
+		}
+		if ( '' === $name || ! str_ends_with( $meta_key, '_' . $name ) ) {
+			return array();
+		}
+		$defined = $this->fieldKeys( $post_id )[ $meta_key ] ?? null;
 
-		return '' !== $name && ( $meta_key === $name || str_ends_with( $meta_key, '_' . $name ) ) ? $field : array();
+		return null === $defined || CopyFieldDriftPlan::sameFieldKey( $defined, $field_key ) ? $field : array();
+	}
+
+	/**
+	 * @return array<string, string> Name => key of the post's top-level fields.
+	 */
+	private function fieldKeys( int $post_id ): array {
+		return $this->field_keys[ $post_id ] ??= $this->key_rows->fieldKeys( $post_id );
 	}
 
 	private static function isKeyRow( string $value ): bool {
@@ -309,8 +339,7 @@ class CopyFields {
 	 * Does the post's field group define this name, at the top or in a row?
 	 */
 	private function isFieldOf( int $post_id, string $name ): bool {
-		$this->field_keys[ $post_id ] ??= $this->key_rows->fieldKeys( $post_id );
-		foreach ( $this->field_keys[ $post_id ] as $field_name => $field_key ) {
+		foreach ( $this->fieldKeys( $post_id ) as $field_name => $field_key ) {
 			if ( $name === (string) $field_name ) {
 				return true;
 			}
@@ -418,11 +447,13 @@ class CopyFields {
 
 		if ( ! isset( $this->fields[ $field_key ] ) ) {
 			$field = acf_get_field( $field_key );
-			$pos   = (int) strrpos( $field_key, '_field_' );
 			// A cloned field stores `field_<clone>_field_<field>`. The clone has to
 			// exist too: the last part alone also matches a deleted clone.
-			if ( ! is_array( $field ) && $pos > 0 && array() !== $this->acfField( substr( $field_key, 0, $pos ) ) ) {
-				$field = acf_get_field( substr( $field_key, $pos + 1 ) );
+			$pos = strlen( $field_key );
+			while ( ! is_array( $field ) && false !== ( $pos = strrpos( substr( $field_key, 0, $pos ), '_field_' ) ) ) {
+				if ( array() !== $this->acfField( substr( $field_key, 0, $pos ) ) ) {
+					$field = acf_get_field( substr( $field_key, $pos + 1 ) );
+				}
 			}
 			$this->fields[ $field_key ] = is_array( $field ) ? $field : array();
 		}

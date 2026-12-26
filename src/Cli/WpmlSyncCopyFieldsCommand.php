@@ -177,7 +177,7 @@ class WpmlSyncCopyFieldsCommand {
 		}
 		$ids = $plan->unresolved( CopyFields::UNTRANSLATED_IDS );
 		if ( array() !== $ids ) {
-			\WP_CLI::warning( sprintf( 'Skipped %s: the field holds ids and nothing translates them while WPML copies. For an ACF field, activate ACFML.', self::describe( $ids ) ) );
+			\WP_CLI::warning( sprintf( 'Skipped %s: the field holds ids and nothing translates them while WPML copies. Either ACFML is not active, or it cannot find a cloned field whose key has an underscore after `field_`, or the field is not an ACF field. Save the translation by hand.', self::describe( $ids ) ) );
 		}
 		$links = $plan->unresolved( CopyFields::REWRITTEN_LINK );
 		if ( array() !== $links ) {

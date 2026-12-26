@@ -176,6 +176,9 @@ class CopyFieldsTest extends TestCase {
 			// The row names a field that exists, but not this one.
 			'swapped'          => '10',
 			'_swapped'         => 'field_heading',
+			// The row names a field whose name is the end of this one.
+			'main_agent'       => '10',
+			'_main_agent'      => 'field_agent',
 			// The clone is gone, the field in it is not.
 			'clone_agent'      => '10',
 			'_clone_agent'     => 'field_deleted_field_agent',
@@ -192,6 +195,7 @@ class CopyFieldsTest extends TestCase {
 			'price'            => '2',
 			'intro'            => 'a',
 			'swapped'          => '20',
+			'main_agent'       => '20',
 			'clone_agent'      => '20',
 			// Only here: the value is not Copy and stays, so its row stays too.
 			'label'            => 'Label',
@@ -200,7 +204,7 @@ class CopyFieldsTest extends TestCase {
 			'gone'             => 'x',
 			'_gone'            => 'field_heading',
 		);
-		$this->site( $source, $translation, array( '_heading', 'agent', 'rooms_0_agent', 'rooms_total', 'box_agent', 'old', '_old', 'price', '_intro', '_label', 'gone', '_gone', 'swapped', '_swapped', 'clone_agent' ) );
+		$this->site( $source, $translation, array( '_heading', 'agent', 'rooms_0_agent', 'rooms_total', 'box_agent', 'old', '_old', 'price', '_intro', '_label', 'gone', '_gone', 'swapped', '_swapped', 'main_agent', 'clone_agent' ) );
 		$agent = array( 'name' => 'agent', 'type' => 'text' );
 		$this->acf( array(
 			'field_heading' => array( 'name' => 'heading', 'type' => 'text' ),
@@ -212,6 +216,7 @@ class CopyFieldsTest extends TestCase {
 		Functions\when( 'acf_get_field_groups' )->justReturn( array( array( 'key' => 'group_a' ) ) );
 		Functions\when( 'acf_get_fields' )->justReturn( array(
 			array( 'name' => 'agent', 'key' => 'field_agent' ),
+			array( 'name' => 'main_agent', 'key' => 'field_main_agent' ),
 			array( 'name' => 'rooms', 'key' => 'field_rooms' ),
 			array( 'name' => 'box', 'key' => 'field_box' ),
 		) );
@@ -219,7 +224,7 @@ class CopyFieldsTest extends TestCase {
 		$plan = new CopyFieldDriftPlan();
 
 		$this->assertEqualsCanonicalizing( array( 'rooms_total', 'price', '_intro', 'gone', '_gone' ), $this->drift( $plan ) );
-		$this->assertEqualsCanonicalizing( array( '_heading', 'agent', 'rooms_0_agent', 'box_agent', 'old', '_old', '_label', 'swapped', '_swapped', 'clone_agent' ), $plan->unresolved( CopyFields::NO_KEY_ROW )[1] );
+		$this->assertEqualsCanonicalizing( array( '_heading', 'agent', 'rooms_0_agent', 'box_agent', 'old', '_old', '_label', 'swapped', '_swapped', 'main_agent', 'clone_agent' ), $plan->unresolved( CopyFields::NO_KEY_ROW )[1] );
 	}
 
 	#[PreserveGlobalState( false )]
@@ -239,6 +244,41 @@ class CopyFieldsTest extends TestCase {
 
 		eval( 'class WPML_ACF_Worker {}' ); // phpcs:ignore Squiz.PHP.Eval.Discouraged -- ACFML's class.
 		$this->assertSame( array( 'agent' ), $this->drift() );
+	}
+
+	/**
+	 * Real WPML and ACFML store and read these key rows.
+	 */
+	#[PreserveGlobalState( false )]
+	#[RunInSeparateProcess]
+	public function test_a_clone_in_a_row_is_repaired_only_when_acfml_finds_the_field(): void {
+		$rows = array(
+			'_rep_0_a'     => 'field_rep_field_64a1b2',
+			'_rep_0_b'     => 'field_rep_field_src_b',
+			'_rep_0_title' => 'field_rep_field_shared_field_title',
+			'_pre_c'       => 'field_src_c',
+		);
+		$this->site(
+			$rows + array( 'rep_0_a' => '10', 'rep_0_b' => '10', 'rep_0_title' => 'x', 'pre_c' => '10', 'rep_0_empty_b' => '', '_rep_0_empty_b' => 'field_rep_field_src_b' ),
+			$rows + array( 'rep_0_a' => '30', 'rep_0_b' => '30', 'rep_0_title' => 'y', 'pre_c' => '30', 'rep_0_empty_b' => '30', '_rep_0_empty_b' => 'field_rep_field_src_b' ),
+			array( 'rep_0_a', 'rep_0_b', 'rep_0_title', 'pre_c', 'rep_0_empty_b' )
+		);
+		$this->acf( array(
+			'field_rep'                => array( 'name' => 'clone', 'type' => 'clone' ),
+			'field_64a1b2'             => array( 'name' => 'a', 'type' => 'post_object' ),
+			'field_src_b'              => array( 'name' => 'b', 'type' => 'post_object' ),
+			'field_src_c'              => array( 'name' => 'c', 'type' => 'post_object' ),
+			'field_shared_field_title' => array( 'name' => 'title', 'type' => 'text' ),
+		) );
+		Functions\when( 'acf_get_field_groups' )->justReturn( array( array( 'key' => 'group_a' ) ) );
+		Functions\when( 'acf_get_fields' )->justReturn( array( array( 'name' => 'pre_c', 'key' => 'field_clone_field_src_c' ) ) );
+		Functions\when( 'get_post_type' )->justReturn( 'agent' );
+		eval( 'class WPML_ACF_Worker {}' ); // phpcs:ignore Squiz.PHP.Eval.Discouraged -- ACFML's class.
+
+		$plan = new CopyFieldDriftPlan();
+
+		$this->assertEqualsCanonicalizing( array( 'rep_0_a', 'rep_0_title', 'pre_c', 'rep_0_empty_b' ), $this->drift( $plan ) );
+		$this->assertSame( array( 1 => array( 'rep_0_b' ) ), $plan->unresolved( CopyFields::UNTRANSLATED_IDS ) );
 	}
 
 	#[PreserveGlobalState( false )]

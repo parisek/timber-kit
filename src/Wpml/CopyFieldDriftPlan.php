@@ -15,11 +15,12 @@ namespace Parisek\TimberKit\Wpml;
  * decides which keys are Copy and how a reference field translates its ids;
  * {@see CopyFields} does both on a live site.
  *
- * Three differences are the correct state and never reported:
+ * Four differences are the correct state and never reported:
  * - An id of a translated object. ACFML stores the Czech post's id in the Czech
  *   translation, so each id may be the source's own or its translation.
  * - A missing row against an empty one. Both read as an empty string.
  * - A number stored as text inside a serialized value. ACFML writes `"5"` for `5`.
+ * - A short ACF key row. ACFML writes `field_b` for a clone's `field_a_field_b`.
  *
  * WPML writes a key to every translation of the original at once, so a key is
  * judged once per original. When the caller cannot judge it for one
@@ -73,6 +74,9 @@ final class CopyFieldDriftPlan {
 				if ( self::sameRows( $from, $to, static fn ( mixed $value ): mixed => $translate( $key, $value, $target['language'] ) ) ) {
 					continue;
 				}
+				if ( str_starts_with( $key, '_' ) && 1 === count( $from ) && 1 === count( $to ) && self::sameFieldKey( $from[0], $to[0] ) ) {
+					continue;
+				}
 				$drifted[] = array(
 					'source'            => $source,
 					'translation'       => $translation,
@@ -95,6 +99,14 @@ final class CopyFieldDriftPlan {
 			$this->by_key[ $source ][ $key ]   = $drifted;
 			$this->key_rows[ $source ][ $key ] = $source_meta[ '_' . $key ] ?? array();
 		}
+	}
+
+	/**
+	 * Do both keys name the same ACF field, one with the clone in front?
+	 */
+	public static function sameFieldKey( string $one, string $other ): bool {
+		return str_starts_with( $one, 'field_' ) && str_starts_with( $other, 'field_' )
+			&& ( $one === $other || str_ends_with( $one, '_' . $other ) || str_ends_with( $other, '_' . $one ) );
 	}
 
 	/**

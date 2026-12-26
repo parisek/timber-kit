@@ -119,6 +119,19 @@ class CopyFieldDriftPlanTest extends TestCase {
 	/**
 	 * WPML writes a key to every translation, also to one that matches.
 	 */
+	public function test_a_short_key_row_of_a_clone_is_the_same_row(): void {
+		$drift = static function ( string $key, string $source, string $translation ): array {
+			$plan = new CopyFieldDriftPlan();
+			$plan->add( 1, array( $key => array( $source ) ), self::target( 2, array( $key => array( $translation ) ) ), array( $key ), static fn ( string $key, mixed $value ): mixed => $value );
+			return $plan->drifted();
+		};
+
+		$this->assertSame( array(), $drift( '_a', 'field_1_field_2', 'field_2' ) );
+		$this->assertSame( array(), $drift( '_a', 'field_2', 'field_1_field_2' ) );
+		$this->assertCount( 1, $drift( '_a', 'field_1_field_2', 'field_1' ) );
+		$this->assertCount( 1, $drift( 'a', 'field_1_field_2', 'field_2' ) );
+	}
+
 	public function test_an_unresolved_key_is_left_alone_in_every_translation(): void {
 		$plan  = new CopyFieldDriftPlan();
 		$asked = array();
