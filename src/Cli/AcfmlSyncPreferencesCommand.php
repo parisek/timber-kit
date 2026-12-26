@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Parisek\TimberKit\Cli;
 
+use Parisek\TimberKit\Acfml\PostMetaKeys;
+use Parisek\TimberKit\Acfml\PreferencePrunePlan;
 use Parisek\TimberKit\Acfml\PreferenceSyncPlan;
 
 /**
@@ -33,6 +35,10 @@ use Parisek\TimberKit\Acfml\PreferenceSyncPlan;
  * upgrade deletes exactly those entries, and re-adding them would fight it.
  * On WPML 4 the function does not exist and the command behaves as before.
  *
+ * With `--prune` the command also removes the entries of repeater and flexible
+ * content rows that no post holds any more; {@see PreferencePrunePlan} has the
+ * rules.
+ *
  * Scope: postmeta of the current site only. Term meta, options-page meta,
  * user meta and multisite network sweeps are deliberately out of scope for
  * now — run per-site via `wp --url=…` on multisite.
@@ -57,16 +63,22 @@ class AcfmlSyncPreferencesCommand {
 	 *
 	 * [--post_type=<csv>]
 	 * : Limit the scan to these post types. Default: every WPML-translatable
-	 *   post type.
+	 *   post type. Does not limit --prune, which looks for a key in all postmeta.
+	 *
+	 * [--prune]
+	 * : Also remove the entries of repeater and flexible content rows that no
+	 *   post holds any more. Reports only, unless --apply is given too.
 	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp timber-kit acfml-sync-preferences
 	 *     wp timber-kit acfml-sync-preferences --apply
 	 *     wp timber-kit acfml-sync-preferences --apply --post_type=room_type
+	 *     wp timber-kit acfml-sync-preferences --prune
+	 *     wp timber-kit acfml-sync-preferences --prune --apply
 	 *
-	 * @param array<int, string>    $args       Positional args (unused).
-	 * @param array<string, string> $assoc_args Associative args.
+	 * @param array<int, string>         $args       Positional args (unused).
+	 * @param array<string, string|bool> $assoc_args Associative args.
 	 * @return void
 	 */
 	public function __invoke( $args, $assoc_args ) {
@@ -80,6 +92,10 @@ class AcfmlSyncPreferencesCommand {
 			\WP_CLI::error( 'WPML Translation Management is not active.' );
 			return;
 		}
+
+		// WP-CLI passes `--no-apply` as false, so isset() is not enough.
+		$prune = false !== ( $assoc_args['prune'] ?? false );
+		$apply = false !== ( $assoc_args['apply'] ?? false ) && false === ( $assoc_args['dry-run'] ?? false );
 
 		$post_types = isset( $assoc_args['post_type'] )
 			? array_values( array_filter( array_map( 'trim', explode( ',', (string) $assoc_args['post_type'] ) ) ) )
@@ -143,26 +159,93 @@ class AcfmlSyncPreferencesCommand {
 			) );
 		}
 
-		if ( array() === $patch ) {
+		$removals = array();
+		if ( $prune ) {
+			try {
+				$removals = $this->planPrune( $current );
+			} catch ( \RuntimeException $e ) {
+				\WP_CLI::error( $e->getMessage() . ' Nothing was written.' );
+				return;
+			}
+		}
+
+		if ( array() === $patch && array() === $removals ) {
 			\WP_CLI::success( 'Dictionary already in sync — nothing to write.' );
 			return;
 		}
 
-		if ( ! isset( $assoc_args['apply'] ) ) {
-			\WP_CLI::log( 'Dry-run only. Re-run with --apply to write the entries.' );
+		if ( ! $apply ) {
+			\WP_CLI::log( 'Dry-run only. Re-run with --apply to write the changes.' );
 			return;
 		}
 
-		// Patch-only merge: touch exactly the computed keys, never rebuild or
-		// prune the dictionary. save_settings() still persists the whole
+		// Patch-only merge: touch exactly the computed keys, never rebuild the
+		// dictionary. save_settings() still persists the whole
 		// settings snapshot loaded at bootstrap, so a write racing within the
 		// same request window can be lost — acceptable for a deploy step.
 		foreach ( $patch as $key => $pref ) {
 			$iclTranslationManagement->settings['custom_fields_translation'][ $key ] = $pref;
 		}
+		foreach ( $removals as $key ) {
+			unset( $iclTranslationManagement->settings['custom_fields_translation'][ $key ] );
+		}
 		$iclTranslationManagement->save_settings();
 
-		\WP_CLI::success( sprintf( 'Registered %d dictionary entr(ies).', count( $patch ) ) );
+		\WP_CLI::success( sprintf( 'Registered %d dictionary entr(ies).', count( $patch ) )
+			. ( $prune ? sprintf( ' Removed %d.', count( $removals ) ) : '' ) );
+	}
+
+	/**
+	 * Report the entries of rows that no longer exist and return their keys.
+	 *
+	 * @param array<int|string, int|string> $current Current dictionary.
+	 * @return list<string>
+	 * @throws \RuntimeException When ACF has no fields or postmeta cannot be read.
+	 */
+	private function planPrune( array $current ): array {
+		global $iclTranslationManagement;
+
+		$fields = array();
+		foreach ( acf_get_field_groups() as $group ) {
+			$fields = array_merge( $fields, acf_get_fields( $group ) ?: array() );
+		}
+		// The field names tell a number in a name from a row index.
+		if ( array() === $fields ) {
+			throw new \RuntimeException( 'ACF has no fields, so --prune cannot tell which keys are rows.' );
+		}
+
+		$locked  = $iclTranslationManagement->settings['custom_fields_readonly_config'] ?? array();
+		$plan    = new PreferencePrunePlan( $current, $fields, is_array( $locked ) ? $locked : array() );
+		$present = PostMetaKeys::existing( $plan->keysToCheck() );
+		$summary = $plan->summary( $present );
+		$removed = $plan->removals( $present );
+
+		\WP_CLI::log( sprintf( 'Registered keys: %d', $summary['total'] ) );
+		\WP_CLI::log( sprintf( '  without a row index: %d (never removed)', $summary['plain'] ) );
+		\WP_CLI::log( sprintf( '  _<name> companions: %d', $summary['companions'] ) );
+		\WP_CLI::log( sprintf( '  with a row index: %d', $summary['indexed'] ) );
+		\WP_CLI::log( sprintf( '    still in postmeta: %d', $summary['present'] ) );
+		if ( $summary['locked'] > 0 ) {
+			\WP_CLI::log( sprintf( '    set by a wpml-config.xml, kept: %d', $summary['locked'] ) );
+		}
+		if ( $summary['foreign'] > 0 ) {
+			\WP_CLI::log( sprintf( '    not recognised as ACF, kept: %d', $summary['foreign'] ) );
+		}
+		\WP_CLI::log( sprintf( '    in no postmeta row: %d', $summary['orphaned'] ) );
+		foreach ( array_slice( $summary['families'], 0, 10, true ) as $family => $count ) {
+			\WP_CLI::log( sprintf( '      %s: %d', $family, $count ) );
+		}
+		if ( count( $summary['families'] ) > 10 ) {
+			\WP_CLI::log( sprintf( '      … and %d more field(s)', count( $summary['families'] ) - 10 ) );
+		}
+		\WP_CLI::log( sprintf(
+			'Dictionary entries to remove: %d (%d + %d companion(s))',
+			count( $removed ),
+			$summary['orphaned'],
+			count( $removed ) - $summary['orphaned']
+		) );
+
+		return $removed;
 	}
 
 	/**
