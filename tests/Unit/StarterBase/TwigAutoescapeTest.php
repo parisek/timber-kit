@@ -70,10 +70,10 @@ class TwigAutoescapeTest extends StarterBaseTestCase {
 		return $twig;
 	}
 
-	public function test_flag_is_on_by_default(): void {
+	public function test_flag_is_off_by_default(): void {
 		$property = new \ReflectionProperty( StarterBase::class, 'twig_autoescape' );
 
-		$this->assertTrue( $property->getDefaultValue() );
+		$this->assertFalse( $property->getDefaultValue() );
 	}
 
 	public function test_off_registers_nothing_new(): void {

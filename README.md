@@ -1710,7 +1710,7 @@ For an admin label without a dedicated setup hook (e.g. an options-page `page_ti
 | `$preload_fonts` | array | `[]` | Font files to preload |
 | `$preload_headers` | bool | `true` | Also send the preload hints as a `Link:` response header, alongside the `<link rel=preload>` tags core renders from the same list. The header arrives before the body, so every browser acts on it earlier; it is also the whole of an origin's part in HTTP 103 Early Hints, which an edge synthesises from `Link:` headers it saw on a previous response — PHP cannot emit an informational response itself. Runtime override: `timber_kit_preload_headers`. Whatever a project adds to `wp_preload_resources` must be public and identical for every visitor: an edge stores these headers per URL and replays them to whoever asks next |
 | `$preconnect_origins` | array | `[]` | Absolute origins advertised with `rel=preconnect` in that header (e.g. a tag manager, a font host). Paths are stripped — a preconnect opens a connection, it fetches nothing. Runtime override: `timber_kit_preconnect_origins` |
-| `$twig_autoescape` | bool | `true` | Escape every value a Twig template prints; intended HTML needs `\|raw`. On by default since 2.0. Work through [the checklist](#twig-autoescape) before you upgrade from 1.x |
+| `$twig_autoescape` | bool | `false` | Escape every value a Twig template prints; intended HTML needs `\|raw`. Opt-in, because it changes rendered output. Work through [the checklist](#twig-autoescape) first |
 | `$search_post_types` | array | `['post']` | Post types for search |
 | `$article_post_types` | array | `['post']` | Post types treated as articles |
 | `$block_category` | array | `['slug' => 'custom', 'title' => 'Custom']` | Custom block category |
@@ -1750,29 +1750,26 @@ For an admin label without a dedicated setup hook (e.g. an options-page `page_ti
 #### Twig autoescape
 
 Timber builds Twig with escaping off. `href="{{ item.url }}"` prints whatever
-the field holds, a quote that closes the attribute included. The kit turns
-escaping on: `{{ value }}` is escaped and a template marks intended HTML with
-`|raw`. The input of `|typography` is escaped too.
-
-It is on by default since 2.0. A project whose templates are not ready turns it
-off and keeps the output of 1.x, with its hole:
+the field holds, a quote that closes the attribute included. With the flag on,
+`{{ value }}` is escaped and a template marks intended HTML with `|raw`. The
+input of `|typography` is escaped too.
 
 ```php
 class Base extends \Parisek\TimberKit\StarterBase {
-	protected bool $twig_autoescape = false;
+	protected bool $twig_autoescape = true;
 }
 ```
 
-Keep `bootstrap.autoescape` in `styleguide.yaml` the same, so both environments
-print the same HTML. It is on by default since `parisek/styleguide` 2.0.
+Set `bootstrap.autoescape: true` in `styleguide.yaml` at the same time, so both
+environments print the same HTML. `twig_options: {autoescape: html}` is not
+enough: it does not escape the input of `|typography`.
 
-Upgrade `parisek/timber-kit`, `parisek/styleguide` and a direct requirement of
-`parisek/twig-typography` to `^2.0` in one `composer require -W` call. Their 1.x
-and 2.x lines need different versions of the typography package.
+The flag is off by default. The default changes in a major version at the
+earliest (#66).
 
-##### Before you upgrade from 1.x
+##### Before you turn it on
 
-Steps 1, 2, 3 and 6 print the same HTML on 1.x, so they can ship first.
+Steps 1, 2, 3 and 6 print the same HTML with the flag off, so they can ship first.
 
 1. In the layout, print `{{ site.language_attributes|raw }}`. Without `|raw`
    the `lang` attribute of `<html>` breaks.

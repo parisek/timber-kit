@@ -350,13 +350,12 @@ class StarterBase extends Site {
 	 * with `|raw`. `|typography` escapes its input too, so rich text is
 	 * `|raw|typography`, and `{{ site.language_attributes }}` needs `|raw`.
 	 *
-	 * On by default since 2.0, the owner's decision: an opt-in leaves the hole
-	 * open in every project that does not know about it. `false` keeps the
-	 * output of 1.x for templates that are not ready. The styleguide's
+	 * Opt-in because it changes rendered output: a value that carries HTML and
+	 * is printed without `|raw` shows its tags as text. The styleguide's
 	 * counterpart is `bootstrap.autoescape`; keep both the same. Checklist:
 	 * README, "Twig autoescape".
 	 */
-	protected bool $twig_autoescape = true;
+	protected bool $twig_autoescape = false;
 
 	/** @var bool Grant editor role theme_options cap, hide unnecessary admin pages, enable WPML translate. */
 	protected bool $editor_role_enhancements = true;
