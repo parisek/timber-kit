@@ -21,6 +21,7 @@ abstract class BreadcrumbTestCase extends TestCase {
 		// language and URL. A static outlives the test that filled it, so
 		// without this a later test is answered by an earlier test's mocks.
 		Helpers::flushResolvedPostIds();
+		Helpers::setTwigAutoescape( false );
 		// The memo key carries the blog id; single-site tests are blog 1.
 		Functions\when( 'get_current_blog_id' )->justReturn( 1 );
 	}

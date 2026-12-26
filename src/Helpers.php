@@ -2000,6 +2000,15 @@ class Helpers {
 	}
 
 	/**
+	 * Whether Twig escapes what a template prints.
+	 *
+	 * @internal
+	 */
+	public static function twigAutoescape(): bool {
+		return self::$twigAutoescape;
+	}
+
+	/**
 	 * Prepare a title that WordPress already encoded for a template that escapes.
 	 *
 	 * `get_the_title()`, a menu item title and a term name hold `&amp;` or
@@ -2060,7 +2069,7 @@ class Helpers {
 		}
 
 		// allow certain HTML tags for the link title
-		if ( isset( $value['title'] ) ) {
+		if ( isset( $value['title'] ) && ! $value['title'] instanceof Markup ) {
 			// decode HTML entities first as string is already encoded
 			$value['title'] = html_entity_decode( $value['title'] );
 			// allow only certain tags

@@ -87,6 +87,28 @@ class FormatTitleTest extends HelpersTestCase {
 		$this->assertSame( 'Q&amp;A', $this->render( '{{ title }}', $title ) );
 	}
 
+	public function test_a_link_can_be_formatted_twice(): void {
+		$once = Helpers::formatLink( [ 'title' => 'One<br>&amp; two', 'url' => '', 'target' => '_blank' ], 1, [] );
+
+		$this->assertSame( (string) $once['title'], (string) Helpers::formatLink( $once, 1, [] )['title'] );
+	}
+
+	public function test_a_marked_title_does_not_stop_the_menu_cache(): void {
+		$storable = new \ReflectionMethod( \Parisek\TimberKit\MenuFieldsCache::class, 'isStorable' );
+
+		$this->assertTrue( $storable->invoke( null, [ 'link' => [ 'title' => Helpers::formatTitle( 'Q&amp;A' ) ] ] ) );
+		$this->assertFalse( $storable->invoke( null, [ new \stdClass() ] ) );
+	}
+
+	public function test_block_cache_key_follows_the_mode(): void {
+		Functions\when( 'get_query_var' )->justReturn( 0 );
+		$key = new \ReflectionMethod( \Parisek\TimberKit\BlockRenderer::class, 'buildCacheKey' );
+		$on  = $key->invoke( null, 'acf/hero', [], 1 );
+		Helpers::setTwigAutoescape( false );
+
+		$this->assertNotSame( $on, $key->invoke( null, 'acf/hero', [], 1 ) );
+	}
+
 	public function test_menu_data_keeps_the_marked_title(): void {
 		$menu = new \Parisek\TimberKit\MenuData( [], [ 'title' => Helpers::formatTitle( 'Q&amp;A' ), 'name' => 'Q&amp;A' ] );
 

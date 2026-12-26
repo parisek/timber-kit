@@ -163,7 +163,8 @@ class Breadcrumb {
 		return [
 			[
 				'type'  => 'search',
-				'query' => get_search_query(),
+				// Twig escapes it when the flag is on; the default is already escaped.
+				'query' => Helpers::twigAutoescape() ? get_search_query( false ) : get_search_query(),
 				'url'   => get_search_link(),
 			],
 		];
@@ -609,7 +610,7 @@ class Breadcrumb {
 				'404'        => $labels['404']        ?? 'Page not found',
 				'search'     => sprintf( $labels['search']     ?? '%s', $item['query']        ?? '' ),
 				'pagination' => sprintf( $labels['pagination'] ?? '%d', $item['page']         ?? 1  ),
-				'author'     => sprintf( $labels['author']     ?? '%s', $item['display_name'] ?? '' ),
+				'author'     => Helpers::formatTitle( sprintf( $labels['author'] ?? '%s', $item['display_name'] ?? '' ) ),
 				'date_year'  => (string) ( $item['year'] ?? '' ),
 				'date_month' => wp_date( 'F', mktime( 0, 0, 0, $item['month'] ?? 1, 1, $item['year'] ?? (int) date( 'Y' ) ) ),
 				'date_day'   => (string) ( $item['day']  ?? '' ),

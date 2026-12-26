@@ -1766,6 +1766,10 @@ class Base extends \Parisek\TimberKit\StarterBase {
 Keep `bootstrap.autoescape` in `styleguide.yaml` the same, so both environments
 print the same HTML. It is on by default since `parisek/styleguide` 2.0.
 
+Upgrade `parisek/timber-kit`, `parisek/styleguide` and a direct requirement of
+`parisek/twig-typography` to `^2.0` in one `composer require -W` call. Their 1.x
+and 2.x lines need different versions of the typography package.
+
 ##### Before you upgrade from 1.x
 
 Steps 1, 2, 3 and 6 print the same HTML on 1.x, so they can ship first.
@@ -1782,7 +1786,9 @@ Steps 1, 2, 3 and 6 print the same HTML on 1.x, so they can ship first.
    The kit handles the titles it returns: `formatLink()`, `formatMenu()`,
    `formatTerms()` and the breadcrumb. For a title you read yourself, such as
    `get_the_title()` or `$post->title()`, which return `&#8211;` and `&amp;`, call
-   `Helpers::formatTitle( $title )`. For any other encoded value the fix depends
+   `Helpers::formatTitle( $title )`. Its result is HTML: for JSON shown through
+   Alpine's `x-text`, use the plain text below. `menu.name` stays as WordPress
+   stores it; print `menu.title`. For any other encoded value the fix depends
    on where it is printed. An encoded value is not a safe one:
    - As plain text, or in an attribute: strip the tags and decode in PHP
      (`html_entity_decode( wp_strip_all_tags( $title ) )`) and print it without
@@ -1799,8 +1805,8 @@ Steps 1, 2, 3 and 6 print the same HTML on 1.x, so they can ship first.
    nothing.
 7. Print JSON in a `<script>` with `|json_encode|raw`. In an attribute, leave
    `|raw` out.
-8. Clear the object cache, the block cache and the page cache. They hold values
-   from before the change. Compiled templates need no clearing: they get their own directory,
+8. Clear the page cache. It holds HTML rendered before the change. The kit's
+   block cache and menu cache use other keys with escaping on. Compiled templates need no clearing: they get their own directory,
    `wp-content/cache/timber/autoescape`.
 
 A search that finds most candidates for step 2:

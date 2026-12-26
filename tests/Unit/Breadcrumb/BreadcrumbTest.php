@@ -7,6 +7,7 @@ namespace Tests\Unit\Breadcrumb;
 use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use Parisek\TimberKit\Breadcrumb;
+use Parisek\TimberKit\Helpers;
 use ReflectionClass;
 
 final class BreadcrumbTest extends BreadcrumbTestCase {
@@ -84,6 +85,19 @@ final class BreadcrumbTest extends BreadcrumbTestCase {
 				'url'   => 'https://example.test/?s=foo+bar',
 			],
 		], $result );
+	}
+
+	public function test_search_query_is_not_escaped_twice(): void {
+		Functions\when( 'get_search_query' )->alias( static fn ( bool $escaped = true ): string => $escaped ? 'Rock &amp; Roll' : 'Rock & Roll' );
+		Functions\when( 'get_search_link' )->justReturn( '' );
+		$bc = new Breadcrumb();
+
+		$this->assertSame( 'Rock &amp; Roll', $this->invoke_protected( $bc, 'build_for_search' )[0]['query'] );
+
+		Helpers::setTwigAutoescape( true );
+		$query = $this->invoke_protected( $bc, 'build_for_search' )[0]['query'];
+		Helpers::setTwigAutoescape( false );
+		$this->assertSame( 'Rock & Roll', $query );
 	}
 
 	public function test_build_for_search_handles_empty_query(): void {
