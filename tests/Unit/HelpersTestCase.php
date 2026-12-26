@@ -25,6 +25,7 @@ abstract class HelpersTestCase extends TestCase {
 		// The once-per-field notice for a non-string text value is memoized
 		// on a static too.
 		Helpers::flushNonStringFieldNotices();
+		Helpers::setTwigAutoescape( false );
 		// get_post_type is called by Helpers::isNavMenuItemPostId() on the
 		// function_exists() branch.  Default to 'post' so tests that don't
 		// need nav_menu_item dispatch don't have to mock it individually.

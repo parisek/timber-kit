@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace Parisek\TimberKit;
 
+use Twig\Markup;
 use Timber\Term;
 use Timber\Timber;
 use Timber\ImageHelper;
@@ -399,7 +400,7 @@ class Helpers {
 	 * string) are given an empty `url`.
 	 *
 	 * @param iterable $terms List of Timber\Term objects.
-	 * @return array<int, array{id: int, title: string, url: string, count: int, children: array}>
+	 * @return array<int, array{id: int, title: string|Markup, url: string, count: int, children: array}>
 	 *               Indexed list of term data arrays. `count` is the term's
 	 *               object count (from `WP_Term->count`). Each entry may also
 	 *               contain nested `children` in the same format.
@@ -423,7 +424,7 @@ class Helpers {
 					}
 					$items[] = [
 						'id' => $term->ID,
-						'title' => $term->title,
+						'title' => self::formatTitle( (string) $term->title ),
 						'url' => $link,
 						'count' => (int) $term->count,
 						'children' => Helpers::formatTerms( $children ),
@@ -1977,13 +1978,70 @@ class Helpers {
 	 */
 	private static array $translatedLinkUrls = [];
 
+	/** Inline tags a title may carry. None of them takes an attribute here. */
+	private const TITLE_TAGS = [
+		'strong' => [],
+		'b' => [],
+		'i' => [],
+		'em' => [],
+		'br' => [],
+	];
+
+	/** Whether Twig escapes what a template prints. Set by StarterBase. */
+	private static bool $twigAutoescape = false;
+
+	/**
+	 * Tell the formatters whether Twig escapes what a template prints.
+	 *
+	 * @internal StarterBase calls it with `$twig_autoescape`.
+	 */
+	public static function setTwigAutoescape( bool $on ): void {
+		self::$twigAutoescape = $on;
+	}
+
+	/**
+	 * Whether Twig escapes what a template prints.
+	 *
+	 * @internal
+	 */
+	public static function twigAutoescape(): bool {
+		return self::$twigAutoescape;
+	}
+
+	/**
+	 * Prepare a title that WordPress already encoded for a template that escapes.
+	 *
+	 * `get_the_title()`, a menu item title and a term name hold `&amp;` or
+	 * `&#8211;`, and some hold `<br>`. Twig would escape them again and print
+	 * `&amp;amp;`. With `StarterBase::$twig_autoescape` on, such a title comes
+	 * back as `Twig\Markup`: only the inline tags of a link title stay, and the
+	 * quotes are encoded, so it is safe between tags and in a quoted attribute.
+	 * A title without an entity or a tag stays a plain string, which Twig
+	 * escapes. With the flag off the title comes back unchanged.
+	 *
+	 * Not `html_entity_decode()`: a template that prints with `|raw` would then
+	 * run a tag that the editor typed as text.
+	 */
+	public static function formatTitle( string $title ): string|Markup {
+		if ( ! self::$twigAutoescape || ! preg_match( '/<|&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/i', $title ) ) {
+			return $title;
+		}
+
+		// wp_kses() drops everything after a `<` that opens no tag ("5 < 6").
+		$title = (string) preg_replace( '/<(?![a-z\/!?])/i', '&lt;', $title );
+
+		// No allowed tag has an attribute, so every quote left is text.
+		return new Markup( str_replace( [ '"', "'" ], [ '&quot;', '&#039;' ], wp_kses( $title, self::TITLE_TAGS ) ), 'UTF-8' );
+	}
+
 	/**
 	 * Normalise an ACF link field value and optionally translate it via WPML.
 	 *
 	 * - Moves `target` into `attributes['target']` and removes it from the
 	 *   root level when empty.
 	 * - Sanitises `title` with `wp_kses()`, allowing only inline tags
-	 *   (`<strong>`, `<b>`, `<i>`, `<em>`, `<br>`).
+	 *   (`<strong>`, `<b>`, `<i>`, `<em>`, `<br>`), and returns it through
+	 *   {@see formatTitle()}.
 	 * - When WPML is active and the field has `wpml_cf_preferences === 2`,
 	 *   resolves the URL to the translated permalink of the target post,
 	 *   preserving any original query string and fragment.
@@ -2011,17 +2069,11 @@ class Helpers {
 		}
 
 		// allow certain HTML tags for the link title
-		if ( isset( $value['title'] ) ) {
+		if ( isset( $value['title'] ) && ! $value['title'] instanceof Markup ) {
 			// decode HTML entities first as string is already encoded
 			$value['title'] = html_entity_decode( $value['title'] );
 			// allow only certain tags
-			$value['title'] = wp_kses( $value['title'], [
-				'strong' => [],
-				'b' => [],
-				'i' => [],
-				'em' => [],
-				'br' => [],
-			] );
+			$value['title'] = self::formatTitle( wp_kses( $value['title'], self::TITLE_TAGS ) );
 		}
 
 		// apply only for internal links
@@ -2866,7 +2918,7 @@ class Helpers {
 
 			$items[] = [
 				'id' => $item->ID,
-				'title' => $item->name,
+				'title' => self::formatTitle( (string) $item->name ),
 				'url' => $item->url,
 				'description' => $description,
 				'attributes' => $attributes,
@@ -2899,7 +2951,7 @@ class Helpers {
 
 		return new MenuData( $items, [
 			'id'          => $menu_id,
-			'title'       => $menu->name ?? '',
+			'title'       => self::formatTitle( (string) ( $menu->name ?? '' ) ),
 			'name'        => $menu->name ?? '',
 			'slug'        => $menu->slug ?? '',
 			'description' => $menu->description ?? '',

@@ -67,6 +67,7 @@ Static methods for formatting ACF data into clean arrays for Twig templates:
 - `remapWpmlReference( $value, array $field, string $target_lang )` — remaps an ACF reference field's id(s) to a target WPML language via `wpml_object_id`, with the element type resolved per ACF field type (`image`/`file`/`gallery` → attachment, `post_object`/`relationship`/`page_link` → post, `taxonomy` → term; non-reference and non-numeric values pass through). Shared formatting-layer primitive that `WpmlBlockOverride` delegates to, reusable by any field formatter
 - `formatMenu( $menu_or_name )` — navigation menus. Returns a `MenuData` object exposing the menu's own metadata (`title`, `name`, `slug`, `description`, `id`) alongside `items`, **plus any ACF fields attached to the `nav_menu` term** — so a project can give a menu an icon, a colour or a visibility flag without a kit release. The object iterates, counts, indexes and JSON-encodes exactly as the plain item list it replaced, so existing `{% for item in menu %}` call sites need no change. An empty or missing menu returns a plain `[]`, keeping `{% if menu %}` guards falsy. Note: `id`, `title`, `name`, `slug`, `description` and `items` are reserved metadata keys — an ACF field on the `nav_menu` term with one of those names is silently dropped in favour of the built-in value
 - `formatTerms()` — taxonomy terms
+- `formatTitle( string $title )` — a title that WordPress already encoded (`get_the_title()`, a term name), for a template with `$twig_autoescape` on. Without it `Q&amp;A` prints as `Q&amp;amp;A`. Returns `Twig\Markup` when the title holds an entity or a tag, with only `<strong>`, `<b>`, `<i>`, `<em>` and `<br>` kept; otherwise the string unchanged. `formatLink()`, `formatMenu()`, `formatTerms()` and the breadcrumb use it
 - `formatLanguageSwitcher()` — WPML language switcher. Values are HTML-escaped; `formatLanguageSwitcher( true )` returns plain ones, for a Twig template with `$twig_autoescape` on
 - `resizeImage()` — responsive image variants
 - `pagination()` — pagination formatting
@@ -1750,7 +1751,8 @@ For an admin label without a dedicated setup hook (e.g. an options-page `page_ti
 
 Timber builds Twig with escaping off. `href="{{ item.url }}"` prints whatever
 the field holds, a quote that closes the attribute included. With the flag on,
-`{{ value }}` is escaped and a template marks intended HTML with `|raw`.
+`{{ value }}` is escaped and a template marks intended HTML with `|raw`. The
+input of `|typography` is escaped too.
 
 ```php
 class Base extends \Parisek\TimberKit\StarterBase {
@@ -1758,30 +1760,38 @@ class Base extends \Parisek\TimberKit\StarterBase {
 }
 ```
 
-Turn on `twig_options: {autoescape: html}` in the styleguide at the same time,
-so both environments print the same HTML.
+Set `bootstrap.autoescape: true` in `styleguide.yaml` at the same time, so both
+environments print the same HTML. `twig_options: {autoescape: html}` is not
+enough: it does not escape the input of `|typography`.
 
-The flag is off by default. The default changes in 2.0 at the earliest (#66).
+The flag is off by default. The default changes in a major version at the
+earliest (#66).
 
 ##### Before you turn it on
+
+Steps 1, 2, 3 and 6 print the same HTML with the flag off, so they can ship first.
 
 1. In the layout, print `{{ site.language_attributes|raw }}`. Without `|raw`
    the `lang` attribute of `<html>` breaks.
 2. Add `|raw` where a value is meant to hold HTML and is printed plain: a
    WYSIWYG field, `{{ post.content }}`, `{{ content.html }}` in the block
-   wrapper, a form, a `|wpautop` or `|nl2br` result.
+   wrapper, a form, a `|wpautop` or `|nl2br` result. Where the value goes through
+   `|typography`, `|raw` comes first: `{{ content.text|raw|typography }}`.
 3. Change `_x()` and `__()` to `_xt()` and `__t()` where the string holds HTML
    or an entity such as `&nbsp;` or `&copy;`.
 4. Check values WordPress has already encoded, which would be escaped twice.
-   `get_the_title()` returns `&#8211;` and `&amp;`, and `Helpers::formatLink()`
-   returns its `title` with entities and a few inline tags. An encoded value is
-   not a safe one, so the fix depends on where it is printed:
+   The kit handles the titles it returns: `formatLink()`, `formatMenu()`,
+   `formatTerms()` and the breadcrumb. For a title you read yourself, such as
+   `get_the_title()` or `$post->title()`, which return `&#8211;` and `&amp;`, call
+   `Helpers::formatTitle( $title )`. Its result is HTML: for JSON shown through
+   Alpine's `x-text`, use the plain text below. `menu.name` stays as WordPress
+   stores it; print `menu.title`. For any other encoded value the fix depends
+   on where it is printed. An encoded value is not a safe one:
    - As plain text, or in an attribute: strip the tags and decode in PHP
      (`html_entity_decode( wp_strip_all_tags( $title ) )`) and print it without
      `|raw`. Never use `|raw` or `|typography` in an attribute.
-   - As inline HTML between tags: `|raw` or `|typography`, only after
-     `wp_kses()` with a short tag list. `formatLink()` has done that to its
-     `title`; `get_the_title()` has not.
+   - As inline HTML between tags: `|raw` or `|raw|typography`, only after
+     `wp_kses()` with a short tag list.
 5. Call `Helpers::formatLanguageSwitcher( true )` for a switcher printed by
    Twig, or an `&` in a language URL is escaped twice. Keep the call without
    the argument for output printed by PHP.
@@ -1792,8 +1802,8 @@ The flag is off by default. The default changes in 2.0 at the earliest (#66).
    nothing.
 7. Print JSON in a `<script>` with `|json_encode|raw`. In an attribute, leave
    `|raw` out.
-8. Clear the block cache and the page cache. Both hold HTML rendered before the
-   change. Compiled templates need no clearing: they get their own directory,
+8. Clear the page cache. It holds HTML rendered before the change. The kit's
+   block cache and menu cache use other keys with escaping on. Compiled templates need no clearing: they get their own directory,
    `wp-content/cache/timber/autoescape`.
 
 A search that finds most candidates for step 2:
@@ -1810,8 +1820,10 @@ as `gtm_container()` and `function('wp_head')`.
 
 ##### What it does not cover
 
-- `|typography` is declared HTML-safe and does not escape its input. A plain
-  text field printed through it can still carry tags.
+- `_xt()`, `__t()`, `_nt()` and `_nxt()` print their text as HTML. Pass source
+  strings, not CMS values.
+- `|raw` does not clean a value. Use it only for HTML that WordPress or your code
+  has sanitised.
 - Escaping does not validate a URL. `javascript:` in a `href` stays. Use
   `|esc_url` for a URL you do not trust.
 - A value inside `<script>` needs `|json_encode|raw` or `|e('js')`. HTML

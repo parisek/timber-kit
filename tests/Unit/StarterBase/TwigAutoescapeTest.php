@@ -6,6 +6,7 @@ namespace Tests\Unit\StarterBase;
 
 use Brain\Monkey\Functions;
 use Parisek\TimberKit\StarterBase;
+use Parisek\Twig\TypographyExtension;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Unit\StarterBaseTestCase;
 use Twig\Environment;
@@ -63,7 +64,8 @@ class TwigAutoescapeTest extends StarterBaseTestCase {
 		$twig = new Environment( new ArrayLoader( $templates ), $options );
 
 		$twig = $base->timber_twig( $twig );
-		$twig->addFilter( new TwigFilter( 'typography', static fn ( string $v ): string => '<i>' . $v . '</i>', [ 'is_safe' => [ 'html' ] ] ) );
+		$real = $twig->getExtension( TypographyExtension::class )->getFilters()[0];
+		$twig->addFilter( new TwigFilter( 'typography', static fn ( string $v ): string => '<i>' . $v . '</i>', [ 'is_safe' => [ 'html' ], 'pre_escape' => $real->getPreEscape() ] ) );
 
 		return $twig;
 	}
@@ -112,6 +114,7 @@ class TwigAutoescapeTest extends StarterBaseTestCase {
 		return [
 			'attribute' => [ '<a href="{{ v }}">', '<a href="' . self::INJECTION . '">', '<a href="' . self::ESCAPED . '">' ],
 			'text'      => [ '{{ v }}', self::INJECTION, self::ESCAPED ],
+			'typography' => [ '{{ v|typography }}', '<i>' . self::INJECTION . '</i>', '<i>' . self::ESCAPED . '</i>' ],
 		];
 	}
 
@@ -129,7 +132,7 @@ class TwigAutoescapeTest extends StarterBaseTestCase {
 	public static function unchangedPrints(): array {
 		return [
 			'richtext with raw'      => [ '{{ rich|raw }}' ],
-			'typography'             => [ '{{ rich|typography }}' ],
+			'typography'             => [ '{{ rich|raw|typography }}' ],
 			'component function'     => [ '{{ component_card({ body: rich }) }}' ],
 			'page function'          => [ '{{ page_front({ body: rich }) }}' ],
 			'component in a set, raw' => [ '{% set c = component_card({ body: rich }) %}{{ c|raw }}' ],
@@ -160,8 +163,20 @@ class TwigAutoescapeTest extends StarterBaseTestCase {
 		$this->assertSame( $off, $this->environment( true, $templates )->render( 't', $context ) );
 	}
 
+	/**
+	 * The filter is HTML-safe, so Twig escapes its input only when the extension
+	 * asks for it.
+	 */
+	public function test_typography_escapes_its_input_only_with_the_flag(): void {
+		foreach ( [ [ false, null ], [ true, 'html' ] ] as [ $flag, $expected ] ) {
+			$extension = $this->environment( $flag, [] )->getExtension( TypographyExtension::class );
+
+			$this->assertSame( $expected, $extension->getFilters()[0]->getPreEscape() );
+		}
+	}
+
 	public function test_typography_filter_is_declared_html_safe(): void {
-		$filters = ( new \Parisek\Twig\TypographyExtension() )->getFilters();
+		$filters = ( new TypographyExtension() )->getFilters();
 
 		$this->assertSame( 'typography', $filters[0]->getName() );
 		$this->assertSame( [ 'html' ], $filters[0]->getSafe( new Nodes() ) );

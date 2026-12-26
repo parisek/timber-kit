@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Parisek\TimberKit;
 
+use Twig\Markup;
+
 /**
  * Return value of {@see Helpers::formatMenu()} for a non-empty menu.
  *
@@ -26,7 +28,7 @@ namespace Parisek\TimberKit;
 final class MenuData implements \IteratorAggregate, \ArrayAccess, \Countable, \JsonSerializable {
 
 	public readonly int $id;
-	public readonly string $title;
+	public readonly string|Markup $title;
 	public readonly string $name;
 	public readonly string $slug;
 	public readonly string $description;
@@ -56,7 +58,8 @@ final class MenuData implements \IteratorAggregate, \ArrayAccess, \Countable, \J
 		$this->items = $items;
 
 		$this->id = (int) ( $meta['id'] ?? 0 );
-		$this->title = (string) ( $meta['title'] ?? '' );
+		$title       = $meta['title'] ?? '';
+		$this->title = $title instanceof Markup ? $title : (string) $title;
 		$this->name = (string) ( $meta['name'] ?? '' );
 		$this->slug = (string) ( $meta['slug'] ?? '' );
 		$this->description = (string) ( $meta['description'] ?? '' );

@@ -347,13 +347,13 @@ class StarterBase extends Site {
 	 * Timber builds Twig with autoescape off, so `href="{{ item.url }}"` prints
 	 * whatever the field holds, a quote that closes the attribute included. With
 	 * the flag on, `{{ value }}` is escaped, and a template marks intended HTML
-	 * with `|raw`. The styleguide's counterpart is
-	 * `twig_options: {autoescape: html}`; turn both on together.
+	 * with `|raw`. `|typography` escapes its input too, so rich text is
+	 * `|raw|typography`, and `{{ site.language_attributes }}` needs `|raw`.
 	 *
 	 * Opt-in because it changes rendered output: a value that carries HTML and
-	 * is printed without `|raw` shows its tags as text, and
-	 * `{{ site.language_attributes }}` needs `|raw`. `|typography` is declared
-	 * HTML-safe and is NOT escaped. Checklist: README, "Twig autoescape".
+	 * is printed without `|raw` shows its tags as text. The styleguide's
+	 * counterpart is `bootstrap.autoescape`; keep both the same. Checklist:
+	 * README, "Twig autoescape".
 	 */
 	protected bool $twig_autoescape = false;
 
@@ -1429,6 +1429,7 @@ class StarterBase extends Site {
 		add_filter( 'timber/locations', array( $this, 'register_timber_kit_namespace' ), 20 );
 		add_action( 'acf/save_post', array( BlockRenderer::class, 'flushPostBlockCache' ), 20 );
 		add_action( 'timber/twig/environment/options', array( $this, 'timber_cache_location' ), 10, 1 );
+		Helpers::setTwigAutoescape( $this->twig_autoescape );
 		if ( $this->twig_autoescape ) {
 			// After timber_cache_location(), whose path it extends.
 			add_filter( 'timber/twig/environment/options', array( $this, 'timber_twig_autoescape' ), 20 );
@@ -2517,7 +2518,7 @@ class StarterBase extends Site {
 			$twig->getRuntime( EscaperRuntime::class )->addSafeClass( AttributeCollection::class, [ 'html' ] );
 		}
 		$typography_settings = get_template_directory() . '/static/' . $this->typography_config;
-		$twig->addExtension( new TypographyExtension( $typography_settings, $this->typography_locale_resolver() ) );
+		$twig->addExtension( new TypographyExtension( $typography_settings, $this->typography_locale_resolver(), escape_input: $this->twig_autoescape ) );
 		$twig->addExtension( new StringExtension() );
 		$cloner = new VarCloner();
 		$twig->addExtension( new DumpExtension( $cloner ) );

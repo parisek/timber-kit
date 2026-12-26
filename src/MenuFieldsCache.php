@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Parisek\TimberKit;
 
+use Twig\Markup;
+
 /**
  * The page-independent half of a formatted menu, across requests.
  *
@@ -288,7 +290,8 @@ final class MenuFieldsCache {
 	/**
 	 * Whether a value survives a round trip through a shared cache unchanged.
 	 *
-	 * Scalars and arrays of scalars do. Objects may serialize and come back
+	 * Scalars, arrays of scalars and `Twig\Markup` (a string with a safety mark,
+	 * from {@see Helpers::formatTitle()}) do. Other objects may serialize and come back
 	 * carrying state that was true when they were stored; resources and
 	 * closures do not survive at all. None of them belongs in an entry shared
 	 * between visitors.
@@ -297,7 +300,7 @@ final class MenuFieldsCache {
 	 * @return bool
 	 */
 	private static function isStorable( mixed $value ): bool {
-		if ( null === $value || is_scalar( $value ) ) {
+		if ( null === $value || is_scalar( $value ) || $value instanceof Markup ) {
 			return true;
 		}
 
@@ -407,6 +410,8 @@ final class MenuFieldsCache {
 			// plugin turns a stored literal into a permanently wrong render,
 			// with no content change to make the entry unreachable.
 			. '|s' . Helpers::shortcodeTagsVersion()
+			// A stored link title is a string in one mode and Markup in the other.
+			. ( Helpers::twigAutoescape() ? '|escape' : '' )
 			. '|' . CacheSignature::shared();
 	}
 }
