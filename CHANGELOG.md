@@ -6,12 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** Twig escapes every value a template prints. Timber builds Twig with escaping off, so
+  `href="{{ item.url }}"` printed a quote that closes the attribute. Templates mark intended HTML with `|raw`.
+  `|typography` escapes its input too: rich text is `{{ text|raw|typography }}`. `$twig_autoescape = false` in the
+  theme's `Base` keeps the output of 1.x until the templates are ready. Before you upgrade, follow the checklist in the
+  README ("Twig autoescape") (#269, #66).
+- **Breaking:** requires `parisek/twig-typography` 2.0.
+- **Breaking:** with escaping on, titles from `formatLink()`, `formatMenu()`, `formatTerms()` and the breadcrumb that
+  hold an entity or a tag are `Twig\Markup` objects instead of strings, so `Q&amp;A` does not print as `Q&amp;amp;A`. Only
+  `<strong>`, `<b>`, `<i>`, `<em>` and `<br>` stay in them. Cast to `(string)` in PHP code that needs a string.
+  `MenuData::$title` is `string|Twig\Markup`.
+
 ### Added
 
-- `StarterBase::$twig_autoescape` (default `false`) escapes every value a Twig template prints, like the styleguide's
-  `bootstrap.autoescape: true`. Timber builds Twig with escaping off, so `href="{{ item.url }}"` prints a quote
-  that closes the attribute. With the flag on, templates mark intended HTML with `|raw`. `|typography`
-  escapes its input too: rich text is `{{ text|raw|typography }}`. Before you turn it on, follow the checklist in the README ("Twig autoescape"). With the flag off nothing changes (#269).
+- `StarterBase::$twig_autoescape` (default `true`), see above (#269).
+- `Helpers::formatTitle()` prepares a title that WordPress already encoded, such as `get_the_title()`, for a template
+  that escapes (#269).
 - `Helpers::formatLanguageSwitcher( true )` returns plain values instead of HTML-escaped ones, for templates that escape on
   print. The default stays escaped (#269).
 

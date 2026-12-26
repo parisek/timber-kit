@@ -613,7 +613,7 @@ class Breadcrumb {
 				'date_year'  => (string) ( $item['year'] ?? '' ),
 				'date_month' => wp_date( 'F', mktime( 0, 0, 0, $item['month'] ?? 1, 1, $item['year'] ?? (int) date( 'Y' ) ) ),
 				'date_day'   => (string) ( $item['day']  ?? '' ),
-				default      => $item['title'] ?? '',
+				default      => is_string( $item['title'] ?? '' ) ? Helpers::formatTitle( $item['title'] ?? '' ) : $item['title'],
 			};
 		}
 		unset( $item );

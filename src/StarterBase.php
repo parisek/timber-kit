@@ -347,16 +347,16 @@ class StarterBase extends Site {
 	 * Timber builds Twig with autoescape off, so `href="{{ item.url }}"` prints
 	 * whatever the field holds, a quote that closes the attribute included. With
 	 * the flag on, `{{ value }}` is escaped, and a template marks intended HTML
-	 * with `|raw`. The styleguide's counterpart is
-	 * `bootstrap.autoescape: true`; turn both on together.
+	 * with `|raw`. `|typography` escapes its input too, so rich text is
+	 * `|raw|typography`, and `{{ site.language_attributes }}` needs `|raw`.
 	 *
-	 * Opt-in because it changes rendered output: a value that carries HTML and
-	 * is printed without `|raw` shows its tags as text, and
-	 * `{{ site.language_attributes }}` needs `|raw`. `|typography` escapes its
-	 * input too, so rich text is `|raw|typography`. Checklist: README, "Twig
-	 * autoescape".
+	 * On by default since 2.0, the owner's decision: an opt-in leaves the hole
+	 * open in every project that does not know about it. `false` keeps the
+	 * output of 1.x for templates that are not ready. The styleguide's
+	 * counterpart is `bootstrap.autoescape`; keep both the same. Checklist:
+	 * README, "Twig autoescape".
 	 */
-	protected bool $twig_autoescape = false;
+	protected bool $twig_autoescape = true;
 
 	/** @var bool Grant editor role theme_options cap, hide unnecessary admin pages, enable WPML translate. */
 	protected bool $editor_role_enhancements = true;
@@ -1430,6 +1430,7 @@ class StarterBase extends Site {
 		add_filter( 'timber/locations', array( $this, 'register_timber_kit_namespace' ), 20 );
 		add_action( 'acf/save_post', array( BlockRenderer::class, 'flushPostBlockCache' ), 20 );
 		add_action( 'timber/twig/environment/options', array( $this, 'timber_cache_location' ), 10, 1 );
+		Helpers::setTwigAutoescape( $this->twig_autoescape );
 		if ( $this->twig_autoescape ) {
 			// After timber_cache_location(), whose path it extends.
 			add_filter( 'timber/twig/environment/options', array( $this, 'timber_twig_autoescape' ), 20 );

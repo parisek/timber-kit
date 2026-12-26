@@ -26,7 +26,7 @@
         "php": "^8.3",
         "ext-gd": "*",
         "parisek/twig-attribute": "^1.0",
-        "parisek/twig-typography": "^1.6",
+        "parisek/twig-typography": "^2.0",
         "spatie/image": "^3.9.6",
         "symfony/twig-bridge": "^5.4 || ^6.2 || ^7.0",
         "symfony/var-dumper": "^5.4 || ^6.2 || ^7.0",
