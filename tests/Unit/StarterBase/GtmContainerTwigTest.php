@@ -7,6 +7,7 @@ namespace Tests\Unit\StarterBase;
 use Brain\Monkey\Functions;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use Tests\Support\Wpml\FakeWpml;
 use Tests\Unit\StarterBaseTestCase;
 
 /**
@@ -17,9 +18,6 @@ class GtmContainerTwigTest extends StarterBaseTestCase {
 	protected function setUp(): void {
 		parent::setUp();
 		Functions\when( 'wp_get_environment_type' )->justReturn( 'production' );
-		Functions\when( 'apply_filters' )->alias(
-			static fn( string $tag, mixed $value ): mixed => $value
-		);
 		Functions\when( 'get_option' )->justReturn( array() );
 		Functions\when( 'esc_url' )->returnArg();
 	}
@@ -80,9 +78,7 @@ class GtmContainerTwigTest extends StarterBaseTestCase {
 	}
 
 	public function test_the_current_language_selects_the_container(): void {
-		Functions\when( 'apply_filters' )->alias(
-			static fn( string $tag, mixed $value ): mixed => 'wpml_current_language' === $tag ? 'de' : $value
-		);
+		FakeWpml::install( 'cs', array( 'cs', 'de' ) )->switchTo( 'de' );
 
 		$output = $this->render(
 			array(
@@ -132,9 +128,7 @@ class GtmContainerTwigTest extends StarterBaseTestCase {
 	}
 
 	public function test_a_language_written_out_and_left_blank_prints_nothing(): void {
-		Functions\when( 'apply_filters' )->alias(
-			static fn( string $tag, mixed $value ): mixed => 'wpml_current_language' === $tag ? 'de' : $value
-		);
+		FakeWpml::install( 'cs', array( 'cs', 'de' ) )->switchTo( 'de' );
 
 		$output = $this->render(
 			array(

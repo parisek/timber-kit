@@ -8,6 +8,7 @@ use Brain\Monkey;
 use Brain\Monkey\Functions;
 use Parisek\TimberKit\Updates\UpdateContext;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\Wpml\FakeWpml;
 
 class UpdateContextTest extends TestCase {
 
@@ -83,20 +84,7 @@ class UpdateContextTest extends TestCase {
 	public function test_transform_blocks_fans_out_wpml_translations_with_languages(): void {
 		$seen = [];
 		Functions\when( 'get_post' )->alias( static fn ( int $id ): \WP_Post => new \WP_Post( [ 'ID' => $id, 'post_type' => 'page', 'post_content' => '' ] ) );
-		Functions\when( 'apply_filters' )->alias(
-			static function ( string $filter, mixed $default, mixed ...$args ): mixed {
-				if ( 'wpml_element_trid' === $filter ) {
-					return 99;
-				}
-				if ( 'wpml_get_element_translations' === $filter ) {
-					return [
-						'en' => (object) [ 'element_id' => 10, 'language_code' => 'en' ],
-						'cs' => (object) [ 'element_id' => 11, 'language_code' => 'cs' ],
-					];
-				}
-				return $default;
-			}
-		);
+		FakeWpml::install( 'en', [ 'en', 'cs' ] )->link( 'post_page', [ 'en' => 10, 'cs' => 11 ] );
 		Functions\when( 'parse_blocks' )->justReturn( [
 			[ 'blockName' => 'acf/card', 'attrs' => [ 'data' => [ 'seen' => false ] ], 'innerBlocks' => [] ],
 		] );
@@ -150,9 +138,7 @@ class UpdateContextTest extends TestCase {
 	}
 
 	public function test_map_attachment_uses_wpml_mapping_or_falls_back_to_input(): void {
-		Functions\when( 'apply_filters' )->alias(
-			static fn ( string $filter, mixed $default, mixed ...$args ): mixed => 'wpml_object_id' === $filter ? 456 : $default
-		);
+		FakeWpml::install( 'en', [ 'en', 'cs' ] )->link( 'post_attachment', [ 'en' => 123, 'cs' => 456 ] );
 
 		$this->assertSame( 456, ( new UpdateContext( false ) )->mapAttachment( 123, 'cs' ) );
 	}

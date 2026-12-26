@@ -18,6 +18,7 @@ use Tests\Unit\HelpersTestCase;
  *
  * wpml_object_id is mocked to echo "id:element_type:lang" so assertions can
  * verify both that a remap happened and that the correct element type was used.
+ * That is why this test keeps a local mock instead of the shared FakeWpml.
  */
 class RemapWpmlReferenceTest extends HelpersTestCase {
 

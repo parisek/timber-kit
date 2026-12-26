@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\BlockRenderer;
 
+use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use Parisek\TimberKit\BlockRenderer;
+use Tests\Support\Wpml\FakeWpml;
 use Tests\Unit\BlockRendererTestCase;
 
 class RenderTest extends BlockRendererTestCase {
@@ -15,9 +17,6 @@ class RenderTest extends BlockRendererTestCase {
 		Fixtures::resetPreviewMemo();
 
 		// Default no-op mocks for WP functions every render path touches.
-		Functions\when( 'apply_filters' )->alias(
-			static fn( string $tag, mixed $value, mixed ...$rest ) => $value
-		);
 		Functions\when( 'has_filter' )->justReturn( false );
 		Functions\when( 'is_user_logged_in' )->justReturn( false );
 		Functions\when( 'wp_using_ext_object_cache' )->justReturn( false );
@@ -110,19 +109,12 @@ class RenderTest extends BlockRendererTestCase {
 
 		Functions\when( 'get_query_var' )->justReturn( 3 );
 
-		// Override apply_filters to capture the cache_key call while passing through others.
-		// The setUp alias is overridden here so we can capture the specific filter arguments.
-		Functions\when( 'apply_filters' )->alias(
-			static function ( string $tag, mixed $value, mixed ...$rest ) use ( &$captured_cache_data, &$captured_key ): mixed {
-				if ( $tag === 'timber_kit/block_renderer/cache_key' ) {
-					$captured_key        = $value;
-					$captured_cache_data = $rest[0] ?? null;
-					return $value;
-				}
-				if ( $tag === 'wpml_current_language' ) {
-					return 'cs';
-				}
-				return $value;
+		FakeWpml::install( 'cs' );
+		Filters\expectApplied( 'timber_kit/block_renderer/cache_key' )->andReturnUsing(
+			static function ( string $key, array $cache_data ) use ( &$captured_cache_data, &$captured_key ): string {
+				$captured_key        = $key;
+				$captured_cache_data = $cache_data;
+				return $key;
 			}
 		);
 
