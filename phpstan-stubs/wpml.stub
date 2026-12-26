@@ -27,6 +27,14 @@ class SitePress {
 	public function get_translatable_documents( $include_not_synced = false ) {
 		return array();
 	}
+
+	/**
+	 * @param int $translation_mode One of the WPML_*_CUSTOM_FIELD constants.
+	 * @return list<string>
+	 */
+	public function get_custom_fields_translation_settings( $translation_mode ) {
+		return array();
+	}
 }
 
 /**

@@ -142,6 +142,21 @@ class SiteHealthRegisterChecksTest extends StarterBaseTestCase {
 		$this->assertArrayNotHasKey( 'timber_kit_health_acf_key_rows_present', $tests['direct'] );
 	}
 
+	#[PreserveGlobalState( false )]
+	#[RunInSeparateProcess]
+	public function test_wpml_copy_field_check_is_registered_only_with_wpml(): void {
+		$key = 'timber_kit_health_wpml_copy_field_drift';
+
+		$tests = $this->createStarterBase()->site_health_register_checks( [ 'direct' => [], 'async' => [] ] );
+		$this->assertArrayNotHasKey( $key, $tests['direct'] );
+
+		$GLOBALS['sitepress'] = $this->createStub( \stdClass::class );
+		class_alias( $GLOBALS['sitepress']::class, 'SitePress' );
+
+		$tests = $this->createStarterBase()->site_health_register_checks( [ 'direct' => [], 'async' => [] ] );
+		$this->assertArrayHasKey( $key, $tests['direct'] );
+	}
+
 	private const WPFORMS_NOTIFICATION_IDS = [
 		'timber_kit_health_wpforms_notification_sender_domain',
 		'timber_kit_health_wpforms_notification_reply_to',

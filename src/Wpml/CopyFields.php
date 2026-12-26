@@ -1,0 +1,346 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Parisek\TimberKit\Wpml;
+
+use Parisek\TimberKit\Acfml\PreferenceSyncPlan;
+use Parisek\TimberKit\Helpers;
+
+/**
+ * Reads and repairs WPML Copy fields on posts. WordPress and WPML adapter over
+ * {@see CopyFieldDriftPlan}.
+ *
+ * An original is a post WPML stores without a source language, in a group with
+ * no second such post. WPML's sync has no check of its own: called on a
+ * translation it overwrites the original and every sibling. So nothing here
+ * compares or syncs from any other post.
+ *
+ * Meta rows are read straight from the table, not through `get_post_meta()`:
+ * WPML compares raw rows too, no filter changes them, and a scan of a large
+ * site does not fill the object cache.
+ */
+class CopyFields {
+
+	/** Reference fields outside ACF: meta key => ACF-like field. */
+	private const CORE_REFERENCES = array( '_thumbnail_id' => array( 'type' => 'image' ) );
+
+	/** @var array<string, bool> */
+	private array $is_copy = array();
+
+	/** @var array<string, array<string, mixed>> */
+	private array $fields = array();
+
+	/** @var array<string, true>|null */
+	private ?array $stored = null;
+
+	public static function isAvailable(): bool {
+		return class_exists( '\SitePress' ) && ( $GLOBALS['sitepress'] ?? null ) instanceof \SitePress;
+	}
+
+	/**
+	 * Post types WPML translates. Attachments are left out: with media
+	 * translation on, every upload has a duplicate per language and they would
+	 * crowd out the content. Name the type to scan it.
+	 *
+	 * @return list<string>
+	 */
+	public function postTypes(): array {
+		global $sitepress;
+
+		if ( ! class_exists( '\SitePress' ) || ! $sitepress instanceof \SitePress ) {
+			return array();
+		}
+
+		$types = array_map( 'strval', array_keys( $sitepress->get_translatable_documents( false ) ) );
+
+		return array_values( array_diff( $types, array( 'attachment' ) ) );
+	}
+
+	/**
+	 * Originals with a translation, by id. Keyset-paginated.
+	 *
+	 * @param list<string> $post_types
+	 * @return list<int>
+	 */
+	public function originals( array $post_types, int $after_id, int $limit ): array {
+		return $this->queryOriginals( $post_types, 'AND p.ID > %d ORDER BY p.ID ASC LIMIT %d', array( $after_id, $limit ) );
+	}
+
+	/**
+	 * Originals with a translation, last modified first.
+	 *
+	 * @param list<string> $post_types
+	 * @return list<int>
+	 */
+	public function recentOriginals( array $post_types, int $limit ): array {
+		return $this->queryOriginals( $post_types, 'ORDER BY p.post_modified_gmt DESC, p.ID DESC LIMIT %d', array( $limit ) );
+	}
+
+	/**
+	 * The post itself when it is an original with a translation, of any type.
+	 */
+	public function isOriginal( int $post_id ): bool {
+		$type = (string) get_post_type( $post_id );
+
+		return '' !== $type && array() !== $this->queryOriginals( array( $type ), 'AND p.ID = %d LIMIT 1', array( $post_id ) );
+	}
+
+	/**
+	 * Groups WPML stores with more than one original. They are never compared:
+	 * nothing says which side holds the right value.
+	 *
+	 * @param list<string> $post_types
+	 */
+	public function ambiguousGroups( array $post_types ): int {
+		global $wpdb;
+
+		if ( array() === $post_types ) {
+			return 0;
+		}
+
+		$types = implode( ', ', array_fill( 0, count( $post_types ), '%s' ) );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- placeholder list is built from array_fill, values go through prepare().
+		return (int) $wpdb->get_var( $wpdb->prepare(
+			"SELECT COUNT(*) FROM (
+				SELECT trid FROM {$wpdb->prefix}icl_translations
+				WHERE element_type IN ( {$types} ) AND source_language_code IS NULL AND element_id IS NOT NULL
+				GROUP BY trid HAVING COUNT(*) > 1
+			) ambiguous",
+			array_map( static fn ( string $type ): string => 'post_' . $type, $post_types )
+		) );
+	}
+
+	/**
+	 * Compare these originals with all their translations.
+	 *
+	 * @param list<int> $source_ids
+	 */
+	public function inspect( CopyFieldDriftPlan $plan, array $source_ids ): void {
+		$translations = $this->translations( $source_ids );
+		if ( array() === $translations ) {
+			return;
+		}
+
+		$ids  = array_merge( array_keys( $translations ), ...array_map( 'array_keys', array_values( $translations ) ) );
+		$meta = $this->meta( $ids );
+
+		foreach ( $translations as $source_id => $languages ) {
+			$from = $meta[ $source_id ] ?? array();
+			foreach ( $languages as $translation_id => $language ) {
+				$to = $meta[ $translation_id ] ?? array();
+				$plan->add(
+					$source_id,
+					$translation_id,
+					$language,
+					$from,
+					$to,
+					$this->comparableKeys( $from, $to ),
+					fn ( string $key, mixed $value ): mixed => Helpers::remapWpmlReference( $value, $this->field( $key, $from, $to ), $language )
+				);
+			}
+		}
+	}
+
+	/**
+	 * Copy one field to every translation of the original, through WPML, so
+	 * ACFML translates the ids in it.
+	 *
+	 * `wpml_sync_custom_field` and not `wpml_sync_all_custom_fields`: on WPML 5
+	 * and later the latter skips repeater rows, which are no longer stored in
+	 * WPML's settings.
+	 */
+	public function sync( int $source_id, string $key ): void {
+		do_action( 'wpml_sync_custom_field', $source_id, $key );
+	}
+
+	/**
+	 * Keys of the pair that WPML copies and that can be compared.
+	 *
+	 * ACFML before 5 rewrites the URL and title of a link field to the
+	 * translated page while it copies, so two filled links may differ and be
+	 * right. There only an empty side is reported.
+	 *
+	 * @param array<int|string, list<string>> $from
+	 * @param array<int|string, list<string>> $to
+	 * @return list<string>
+	 */
+	private function comparableKeys( array $from, array $to ): array {
+		$keys = $this->copyKeys( array_map( 'strval', array_keys( $from + $to ) ) );
+		if ( function_exists( 'wpml_resolve_custom_field_preferences' ) ) {
+			return $keys;
+		}
+
+		return array_values( array_filter(
+			$keys,
+			fn ( string $key ): bool => '' === ( $from[ $key ][0] ?? '' )
+				|| '' === ( $to[ $key ][0] ?? '' )
+				|| 'link' !== ( $this->field( $key, $from, $to )['type'] ?? '' )
+		) );
+	}
+
+	/**
+	 * The keys WPML marks Copy: its stored settings first, then, on WPML 5 and
+	 * later, the answer for keys it does not store.
+	 *
+	 * @param list<string> $keys
+	 * @return list<string>
+	 */
+	private function copyKeys( array $keys ): array {
+		global $sitepress;
+
+		if ( null === $this->stored ) {
+			$stored       = class_exists( '\SitePress' ) && $sitepress instanceof \SitePress
+				? $sitepress->get_custom_fields_translation_settings( PreferenceSyncPlan::PREF_COPY )
+				: array();
+			$this->stored = array_fill_keys( array_map( 'strval', $stored ), true );
+		}
+
+		$unknown = array_values( array_filter( $keys, fn ( string $key ): bool => ! isset( $this->is_copy[ $key ] ) ) );
+		if ( array() !== $unknown ) {
+			$resolved = function_exists( 'wpml_resolve_custom_field_preferences' )
+				? wpml_resolve_custom_field_preferences( $unknown )
+				: array();
+			foreach ( $unknown as $key ) {
+				$this->is_copy[ $key ] = isset( $this->stored[ $key ] )
+					|| PreferenceSyncPlan::PREF_COPY === (int) ( $resolved[ $key ] ?? PreferenceSyncPlan::PREF_IGNORE );
+			}
+		}
+
+		return array_values( array_filter( $keys, fn ( string $key ): bool => $this->is_copy[ $key ] ) );
+	}
+
+	/**
+	 * The ACF field behind a meta key, from its `_<key>` row. An empty array
+	 * for any other meta.
+	 *
+	 * @param array<int|string, list<string>> $from
+	 * @param array<int|string, list<string>> $to
+	 * @return array<string, mixed>
+	 */
+	private function field( string $key, array $from, array $to ): array {
+		if ( isset( self::CORE_REFERENCES[ $key ] ) ) {
+			return self::CORE_REFERENCES[ $key ];
+		}
+
+		// A cloned field stores `field_<clone>_field_<field>`; the last one is the field.
+		$row = $from[ '_' . $key ][0] ?? $to[ '_' . $key ][0] ?? '';
+		$pos = strrpos( $row, 'field_' );
+		if ( ! str_starts_with( $row, 'field_' ) || false === $pos || ! function_exists( 'acf_get_field' ) ) {
+			return array();
+		}
+
+		if ( ! isset( $this->fields[ $row ] ) ) {
+			$field = acf_get_field( $row );
+			if ( ! is_array( $field ) && $pos > 0 ) {
+				$field = acf_get_field( substr( $row, $pos ) );
+			}
+			$this->fields[ $row ] = is_array( $field ) ? $field : array();
+		}
+
+		return $this->fields[ $row ];
+	}
+
+	/**
+	 * @param list<string>     $post_types
+	 * @param string           $tail Conditions, order and limit, with placeholders.
+	 * @param array<int, int>  $args Values for the placeholders in $tail.
+	 * @return list<int>
+	 */
+	private function queryOriginals( array $post_types, string $tail, array $args ): array {
+		global $wpdb;
+
+		if ( array() === $post_types ) {
+			return array();
+		}
+
+		$types = implode( ', ', array_fill( 0, count( $post_types ), '%s' ) );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- placeholder list is built from array_fill, $tail is a literal of this class, values go through prepare().
+		$ids = $wpdb->get_col( $wpdb->prepare(
+			"SELECT p.ID FROM {$wpdb->posts} p
+			INNER JOIN {$wpdb->prefix}icl_translations s
+				ON s.element_id = p.ID AND s.element_type = CONCAT( 'post_', p.post_type )
+			WHERE p.post_type IN ( {$types} )
+				AND p.post_status NOT IN ( 'auto-draft', 'trash' )
+				AND s.source_language_code IS NULL
+				AND EXISTS (
+					SELECT 1 FROM {$wpdb->prefix}icl_translations t
+					WHERE t.trid = s.trid AND t.element_type = s.element_type
+						AND t.element_id IS NOT NULL AND t.source_language_code IS NOT NULL
+				)
+				AND NOT EXISTS (
+					SELECT 1 FROM {$wpdb->prefix}icl_translations o
+					WHERE o.trid = s.trid AND o.element_type = s.element_type
+						AND o.element_id IS NOT NULL AND o.element_id <> s.element_id
+						AND o.source_language_code IS NULL
+				)
+			{$tail}",
+			array_merge( $post_types, $args )
+		) );
+
+		return array_values( array_map( 'intval', $ids ) );
+	}
+
+	/**
+	 * Translations in active languages: source id => translation id => language.
+	 *
+	 * @param list<int> $source_ids
+	 * @return array<int, array<int, string>>
+	 */
+	private function translations( array $source_ids ): array {
+		global $wpdb;
+
+		if ( array() === $source_ids ) {
+			return array();
+		}
+
+		$ids = implode( ', ', array_map( 'intval', $source_ids ) );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- integers only.
+		$rows = $wpdb->get_results(
+			"SELECT s.element_id AS source_id, t.element_id AS translation_id, t.language_code
+			FROM {$wpdb->prefix}icl_translations s
+			INNER JOIN {$wpdb->posts} sp
+				ON sp.ID = s.element_id AND s.element_type = CONCAT( 'post_', sp.post_type )
+			INNER JOIN {$wpdb->prefix}icl_translations t
+				ON t.trid = s.trid AND t.element_type = s.element_type AND t.source_language_code IS NOT NULL
+			INNER JOIN {$wpdb->prefix}icl_languages l ON l.code = t.language_code AND l.active = 1
+			INNER JOIN {$wpdb->posts} tp ON tp.ID = t.element_id
+			WHERE s.element_id IN ( {$ids} )
+				AND s.source_language_code IS NULL
+				AND tp.post_status NOT IN ( 'auto-draft', 'trash' )
+			ORDER BY s.element_id, t.language_code"
+		);
+
+		$translations = array();
+		foreach ( (array) $rows as $row ) {
+			$translations[ (int) $row->source_id ][ (int) $row->translation_id ] = (string) $row->language_code;
+		}
+
+		return $translations;
+	}
+
+	/**
+	 * Raw meta rows: post id => meta key => values in the order they were added.
+	 *
+	 * @param list<int> $post_ids
+	 * @return array<int, array<int|string, list<string>>>
+	 */
+	private function meta( array $post_ids ): array {
+		global $wpdb;
+
+		$ids = implode( ', ', array_map( 'intval', $post_ids ) );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- integers only.
+		$rows = $wpdb->get_results( "SELECT post_id, meta_key, meta_value FROM {$wpdb->postmeta} WHERE post_id IN ( {$ids} ) AND meta_key <> '' ORDER BY meta_id" );
+
+		$meta = array();
+		foreach ( (array) $rows as $row ) {
+			$meta[ (int) $row->post_id ][ (string) $row->meta_key ][] = (string) $row->meta_value;
+		}
+
+		return $meta;
+	}
+}
