@@ -46,6 +46,7 @@ class CopyFieldDriftPlanTest extends TestCase {
 		yield 'several rows in another order' => array( array( 'a', 'b' ), array( 'b', 'a' ) );
 		yield 'reference points to the translated object' => array( array( '10' ), array( '20' ), true );
 		yield 'reference still holds the source object' => array( array( '10' ), array( '10' ), true );
+		yield 'rows whose first fit would block a later row' => array( array( '10', '20' ), array( '20', '10' ), true );
 		yield 'ids in a list, int against string' => array( array( serialize( array( 10, 11 ) ) ), array( serialize( array( '20', '11' ) ) ), true );
 	}
 
@@ -70,6 +71,9 @@ class CopyFieldDriftPlanTest extends TestCase {
 		yield 'source was emptied' => array( array( '' ), array( '5' ) );
 		yield 'source has no row' => array( array(), array( '5' ) );
 		yield 'translation has no row' => array( array( '5' ), array() );
+		yield 'false against null in a list' => array( array( serialize( array( false ) ) ), array( serialize( array( null ) ) ) );
+		yield 'true against 1 in a list' => array( array( serialize( array( true ) ) ), array( serialize( array( 1 ) ) ) );
+		yield 'text after a serialized value' => array( array( serialize( array( 1 ) ) ), array( serialize( array( 1 ) ) . 'x' ) );
 		yield 'one row more' => array( array( 'a', 'a' ), array( 'a' ) );
 		yield 'same count, one row differs' => array( array( 'a', 'a' ), array( 'a', 'b' ) );
 		yield 'reference to an unrelated object' => array( array( '10' ), array( '30' ), true );
@@ -103,6 +107,30 @@ class CopyFieldDriftPlanTest extends TestCase {
 		$plan->add( 1, 2, 'cs', array( 'title' => array( 'Flat' ) ), array( 'title' => array( 'Byt' ) ), array( 'balcony' ), static fn ( string $key, mixed $value ): mixed => $value );
 
 		$this->assertSame( array(), $plan->drifted() );
+	}
+
+	public function test_an_unresolved_difference_is_kept_apart(): void {
+		$plan  = new CopyFieldDriftPlan();
+		$asked = array();
+		$plan->add( 1, 2, 'cs', array( 'a' => array( '1' ), 'b' => array( '1' ), 'c' => array( '1' ) ), array( 'c' => array( '1' ) ), array( 'a', 'b', 'c' ), static fn ( string $key, mixed $value ): mixed => $value, static function ( string $key ) use ( &$asked ): bool {
+			$asked[] = $key;
+			return 'a' === $key;
+		} );
+
+		$this->assertSame( array( 'a', 'b' ), $asked );
+		$this->assertSame( array( 1 => array( 'a' ) ), $plan->unresolved() );
+		$this->assertSame( array( 1 => array( 'b' ) ), $plan->repairs() );
+	}
+
+	public function test_a_key_unresolved_in_one_translation_is_not_repaired_in_another(): void {
+		$plan = new CopyFieldDriftPlan();
+		$same = static fn ( string $key, mixed $value ): mixed => $value;
+		foreach ( array( 2 => false, 3 => true, 4 => false ) as $translation => $unresolved ) {
+			$plan->add( 1, $translation, 'cs', array( 'a' => array( '1' ) ), array(), array( 'a' ), $same, static fn (): bool => $unresolved );
+		}
+
+		$this->assertSame( array(), $plan->drifted() );
+		$this->assertSame( array(), $plan->repairs() );
 	}
 
 	public function test_a_serialized_object_is_compared_as_text(): void {

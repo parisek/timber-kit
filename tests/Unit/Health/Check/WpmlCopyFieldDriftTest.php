@@ -90,4 +90,21 @@ class WpmlCopyFieldDriftTest extends HealthTestCase {
 		$this->assertStringContainsString( '3 last modified originals only', $result->summary() );
 		$this->assertSame( array( 2, 1 ), $fields->batches );
 	}
+
+	public function test_a_failed_query_is_not_good(): void {
+		$fields = new class() extends CopyFields {
+			public function postTypes(): array {
+				return array( 'flat' );
+			}
+
+			public function recentOriginals( array $post_types, int $limit ): array {
+				throw new \RuntimeException( 'Table is gone' );
+			}
+		};
+
+		$result = ( new WpmlCopyFieldDrift( $fields ) )->run();
+
+		$this->assertSame( Result::RECOMMENDED, $result->status() );
+		$this->assertStringContainsString( 'Table is gone', $result->summary() );
+	}
 }

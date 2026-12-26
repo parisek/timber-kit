@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Parisek\TimberKit\Wpml;
 
+use Parisek\TimberKit\Acf\KeyRows;
 use Parisek\TimberKit\Acfml\PreferenceSyncPlan;
 use Parisek\TimberKit\Helpers;
 
@@ -18,7 +19,8 @@ use Parisek\TimberKit\Helpers;
  *
  * Meta rows are read straight from the table, not through `get_post_meta()`:
  * WPML compares raw rows too, no filter changes them, and a scan of a large
- * site does not fill the object cache.
+ * site does not fill the object cache. A failed read throws: an empty answer
+ * would look like a site without a difference.
  */
 class CopyFields {
 
@@ -33,6 +35,15 @@ class CopyFields {
 
 	/** @var array<string, true>|null */
 	private ?array $stored = null;
+
+	/** @var array<int, array<string, string>> */
+	private array $field_keys = array();
+
+	private readonly KeyRows $key_rows;
+
+	public function __construct( ?KeyRows $key_rows = null ) {
+		$this->key_rows = $key_rows ?? new KeyRows();
+	}
 
 	public static function isAvailable(): bool {
 		return class_exists( '\SitePress' ) && ( $GLOBALS['sitepress'] ?? null ) instanceof \SitePress;
@@ -102,7 +113,7 @@ class CopyFields {
 		$types = implode( ', ', array_fill( 0, count( $post_types ), '%s' ) );
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- placeholder list is built from array_fill, values go through prepare().
-		return (int) $wpdb->get_var( $wpdb->prepare(
+		$count = $wpdb->get_var( $wpdb->prepare(
 			"SELECT COUNT(*) FROM (
 				SELECT trid FROM {$wpdb->prefix}icl_translations
 				WHERE element_type IN ( {$types} ) AND source_language_code IS NULL AND element_id IS NOT NULL
@@ -110,6 +121,9 @@ class CopyFields {
 			) ambiguous",
 			array_map( static fn ( string $type ): string => 'post_' . $type, $post_types )
 		) );
+		$this->failOnError();
+
+		return (int) $count;
 	}
 
 	/**
@@ -137,7 +151,8 @@ class CopyFields {
 					$from,
 					$to,
 					$this->comparableKeys( $from, $to ),
-					fn ( string $key, mixed $value ): mixed => Helpers::remapWpmlReference( $value, $this->field( $key, $from, $to ), $language )
+					fn ( string $key, mixed $value ): mixed => Helpers::remapWpmlReference( $value, $this->field( $key, $from, $to ), $language ),
+					fn ( string $key ): bool => $this->isUnresolved( $source_id, $key, $from, $to )
 				);
 			}
 		}
@@ -153,6 +168,43 @@ class CopyFields {
 	 */
 	public function sync( int $source_id, string $key ): void {
 		do_action( 'wpml_sync_custom_field', $source_id, $key );
+	}
+
+	/**
+	 * Does the original hold an ACF value without its `_<name>` key row?
+	 *
+	 * ACFML reads the field type through that row. Without it a sync writes the
+	 * source language's id over a translated one, and a sync of the row itself
+	 * deletes the translation's valid row. `wp timber-kit acf-key-rows` adds it.
+	 *
+	 * @param array<int|string, list<string>> $from
+	 * @param array<int|string, list<string>> $to
+	 */
+	private function isUnresolved( int $source_id, string $key, array $from, array $to ): bool {
+		$is_key_row = str_starts_with( $key, '_' ) && ( isset( $from[ substr( $key, 1 ) ] ) || str_starts_with( $to[ $key ][0] ?? '', 'field_' ) );
+		$name       = $is_key_row ? substr( $key, 1 ) : $key;
+		if ( ! isset( $from[ $name ] ) || '' !== ( $from[ '_' . $name ][0] ?? '' ) ) {
+			return false;
+		}
+		if ( str_starts_with( $to[ '_' . $name ][0] ?? '', 'field_' ) ) {
+			return true;
+		}
+
+		$this->field_keys[ $source_id ] ??= $this->key_rows->fieldKeys( $source_id );
+		foreach ( $this->field_keys[ $source_id ] as $field_name => $field_key ) {
+			if ( $name === (string) $field_name ) {
+				return true;
+			}
+			// A row of a repeater, group or flexible content: `<field>_…`.
+			if ( str_starts_with( $name, $field_name . '_' ) ) {
+				$field = $this->acfField( $field_key );
+				if ( isset( $field['sub_fields'] ) || isset( $field['layouts'] ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -224,22 +276,28 @@ class CopyFields {
 			return self::CORE_REFERENCES[ $key ];
 		}
 
+		return $this->acfField( $from[ '_' . $key ][0] ?? $to[ '_' . $key ][0] ?? '' );
+	}
+
+	/**
+	 * @return array<string, mixed> Empty when ACF does not know the key.
+	 */
+	private function acfField( string $field_key ): array {
 		// A cloned field stores `field_<clone>_field_<field>`; the last one is the field.
-		$row = $from[ '_' . $key ][0] ?? $to[ '_' . $key ][0] ?? '';
-		$pos = strrpos( $row, 'field_' );
-		if ( ! str_starts_with( $row, 'field_' ) || false === $pos || ! function_exists( 'acf_get_field' ) ) {
+		$pos = strrpos( $field_key, 'field_' );
+		if ( ! str_starts_with( $field_key, 'field_' ) || false === $pos || ! function_exists( 'acf_get_field' ) ) {
 			return array();
 		}
 
-		if ( ! isset( $this->fields[ $row ] ) ) {
-			$field = acf_get_field( $row );
+		if ( ! isset( $this->fields[ $field_key ] ) ) {
+			$field = acf_get_field( $field_key );
 			if ( ! is_array( $field ) && $pos > 0 ) {
-				$field = acf_get_field( substr( $row, $pos ) );
+				$field = acf_get_field( substr( $field_key, $pos ) );
 			}
-			$this->fields[ $row ] = is_array( $field ) ? $field : array();
+			$this->fields[ $field_key ] = is_array( $field ) ? $field : array();
 		}
 
-		return $this->fields[ $row ];
+		return $this->fields[ $field_key ];
 	}
 
 	/**
@@ -267,8 +325,10 @@ class CopyFields {
 				AND s.source_language_code IS NULL
 				AND EXISTS (
 					SELECT 1 FROM {$wpdb->prefix}icl_translations t
+					INNER JOIN {$wpdb->posts} tp ON tp.ID = t.element_id
 					WHERE t.trid = s.trid AND t.element_type = s.element_type
-						AND t.element_id IS NOT NULL AND t.source_language_code IS NOT NULL
+						AND t.source_language_code IS NOT NULL
+						AND tp.post_type = p.post_type AND tp.post_status <> 'trash'
 				)
 				AND NOT EXISTS (
 					SELECT 1 FROM {$wpdb->prefix}icl_translations o
@@ -279,12 +339,14 @@ class CopyFields {
 			{$tail}",
 			array_merge( $post_types, $args )
 		) );
+		$this->failOnError();
 
 		return array_values( array_map( 'intval', $ids ) );
 	}
 
 	/**
-	 * Translations in active languages: source id => translation id => language.
+	 * Every translation WPML writes to: source id => translation id => language.
+	 * That includes an inactive language and leaves out the trash.
 	 *
 	 * @param list<int> $source_ids
 	 * @return array<int, array<int, string>>
@@ -306,13 +368,13 @@ class CopyFields {
 				ON sp.ID = s.element_id AND s.element_type = CONCAT( 'post_', sp.post_type )
 			INNER JOIN {$wpdb->prefix}icl_translations t
 				ON t.trid = s.trid AND t.element_type = s.element_type AND t.source_language_code IS NOT NULL
-			INNER JOIN {$wpdb->prefix}icl_languages l ON l.code = t.language_code AND l.active = 1
-			INNER JOIN {$wpdb->posts} tp ON tp.ID = t.element_id
+			INNER JOIN {$wpdb->posts} tp ON tp.ID = t.element_id AND tp.post_type = sp.post_type
 			WHERE s.element_id IN ( {$ids} )
 				AND s.source_language_code IS NULL
-				AND tp.post_status NOT IN ( 'auto-draft', 'trash' )
+				AND tp.post_status <> 'trash'
 			ORDER BY s.element_id, t.language_code"
 		);
+		$this->failOnError();
 
 		$translations = array();
 		foreach ( (array) $rows as $row ) {
@@ -335,6 +397,7 @@ class CopyFields {
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- integers only.
 		$rows = $wpdb->get_results( "SELECT post_id, meta_key, meta_value FROM {$wpdb->postmeta} WHERE post_id IN ( {$ids} ) AND meta_key <> '' ORDER BY meta_id" );
+		$this->failOnError();
 
 		$meta = array();
 		foreach ( (array) $rows as $row ) {
@@ -342,5 +405,16 @@ class CopyFields {
 		}
 
 		return $meta;
+	}
+
+	/**
+	 * @throws \RuntimeException When the last query failed.
+	 */
+	private function failOnError(): void {
+		global $wpdb;
+
+		if ( '' !== (string) $wpdb->last_error ) {
+			throw new \RuntimeException( 'The database query failed: ' . $wpdb->last_error );
+		}
 	}
 }

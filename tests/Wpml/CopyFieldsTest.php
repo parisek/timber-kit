@@ -25,16 +25,16 @@ class CopyFieldsTest extends WpmlTestCase {
 			'key'      => 'group_tk_copy',
 			'title'    => 'Copy',
 			'fields'   => array(
-				$copy + array( 'key' => 'field_tk_balcony', 'name' => 'balcony', 'type' => 'text' ),
-				$copy + array( 'key' => 'field_tk_agent', 'name' => 'agent', 'type' => 'post_object', 'post_type' => array( 'page' ), 'return_format' => 'id' ),
-				$copy + array( 'key' => 'field_tk_related', 'name' => 'related', 'type' => 'relationship', 'post_type' => array( 'page' ), 'return_format' => 'id' ),
-				$copy + array( 'key' => 'field_tk_photos', 'name' => 'photos', 'type' => 'gallery', 'return_format' => 'id' ),
-				$copy + array( 'key' => 'field_tk_photo', 'name' => 'photo', 'type' => 'image', 'return_format' => 'id' ),
-				$copy + array( 'key' => 'field_tk_cta', 'name' => 'cta', 'type' => 'link' ),
-				$copy + array( 'key' => 'field_tk_rooms', 'name' => 'rooms', 'type' => 'repeater', 'sub_fields' => array(
-					$copy + array( 'key' => 'field_tk_room_size', 'name' => 'size', 'type' => 'text' ),
+				$copy + array( 'key' => 'field_tk_copy_balcony', 'name' => 'balcony', 'type' => 'text' ),
+				$copy + array( 'key' => 'field_tk_copy_agent', 'name' => 'agent', 'type' => 'post_object', 'post_type' => array( 'page' ), 'return_format' => 'id' ),
+				$copy + array( 'key' => 'field_tk_copy_related', 'name' => 'related', 'type' => 'relationship', 'post_type' => array( 'page' ), 'return_format' => 'id' ),
+				$copy + array( 'key' => 'field_tk_copy_photos', 'name' => 'photos', 'type' => 'gallery', 'return_format' => 'id' ),
+				$copy + array( 'key' => 'field_tk_copy_photo', 'name' => 'photo', 'type' => 'image', 'return_format' => 'id' ),
+				$copy + array( 'key' => 'field_tk_copy_cta', 'name' => 'cta', 'type' => 'link' ),
+				$copy + array( 'key' => 'field_tk_copy_rooms', 'name' => 'rooms', 'type' => 'repeater', 'sub_fields' => array(
+					$copy + array( 'key' => 'field_tk_copy_room_size', 'name' => 'size', 'type' => 'text' ),
 				) ),
-				array( 'key' => 'field_tk_heading', 'name' => 'heading', 'type' => 'text', 'wpml_cf_preferences' => WPML_TRANSLATE_CUSTOM_FIELD ),
+				array( 'key' => 'field_tk_copy_heading', 'name' => 'heading', 'type' => 'text', 'wpml_cf_preferences' => WPML_TRANSLATE_CUSTOM_FIELD ),
 			),
 			'location' => array( array( array( 'param' => 'post_type', 'operator' => '==', 'value' => 'page' ) ) ),
 		) );
@@ -99,10 +99,10 @@ class CopyFieldsTest extends WpmlTestCase {
 
 	public function test_finds_and_repairs_a_plain_value(): void {
 		$ids = $this->createTranslated( 'page', array( 'cs' => 'a', 'en' => 'b' ) );
-		$this->write( $ids['cs'], 'balcony', '0', 'field_tk_balcony' );
-		$this->write( $ids['en'], 'balcony', '5', 'field_tk_balcony' );
-		$this->write( $ids['cs'], 'heading', 'Nadpis', 'field_tk_heading' );
-		$this->write( $ids['en'], 'heading', 'Heading', 'field_tk_heading' );
+		$this->write( $ids['cs'], 'balcony', '0', 'field_tk_copy_balcony' );
+		$this->write( $ids['en'], 'balcony', '5', 'field_tk_copy_balcony' );
+		$this->write( $ids['cs'], 'heading', 'Nadpis', 'field_tk_copy_heading' );
+		$this->write( $ids['en'], 'heading', 'Heading', 'field_tk_copy_heading' );
 
 		self::assertSame( array( 'balcony' ), $this->keys( $this->drift( $ids['cs'] ) ) );
 		$this->repair( $ids['cs'] );
@@ -114,7 +114,7 @@ class CopyFieldsTest extends WpmlTestCase {
 
 	public function test_a_value_only_the_translation_has_is_deleted(): void {
 		$ids = $this->createTranslated( 'page', array( 'cs' => 'a', 'en' => 'b' ) );
-		$this->write( $ids['en'], 'balcony', '5', 'field_tk_balcony' );
+		$this->write( $ids['en'], 'balcony', '5', 'field_tk_copy_balcony' );
 
 		self::assertSame( 2, $this->drift( $ids['cs'] )->deletions() );
 		$this->repair( $ids['cs'] );
@@ -127,11 +127,11 @@ class CopyFieldsTest extends WpmlTestCase {
 		$agent = $this->createTranslated( 'page', array( 'cs' => 'c', 'en' => 'd' ) );
 		$alone = $this->createTranslated( 'page', array( 'cs' => 'e' ) );
 		$photo = $this->createTranslated( 'attachment', array( 'cs' => 'f', 'en' => 'g' ) );
-		$this->write( $ids['cs'], 'agent', (string) $agent['cs'], 'field_tk_agent' );
-		$this->write( $ids['cs'], 'related', serialize( array( $agent['cs'], $alone['cs'] ) ), 'field_tk_related' );
-		$this->write( $ids['cs'], 'photos', serialize( array( (string) $photo['cs'] ) ), 'field_tk_photos' );
-		$this->write( $ids['cs'], 'photo', (string) $photo['cs'], 'field_tk_photo' );
-		$this->write( $ids['cs'], 'cta', serialize( array( 'title' => 'x', 'url' => 'https://example.org/x/', 'target' => '' ) ), 'field_tk_cta' );
+		$this->write( $ids['cs'], 'agent', (string) $agent['cs'], 'field_tk_copy_agent' );
+		$this->write( $ids['cs'], 'related', serialize( array( $agent['cs'], $alone['cs'] ) ), 'field_tk_copy_related' );
+		$this->write( $ids['cs'], 'photos', serialize( array( (string) $photo['cs'] ) ), 'field_tk_copy_photos' );
+		$this->write( $ids['cs'], 'photo', (string) $photo['cs'], 'field_tk_copy_photo' );
+		$this->write( $ids['cs'], 'cta', serialize( array( 'title' => 'x', 'url' => 'https://example.org/x/', 'target' => '' ) ), 'field_tk_copy_cta' );
 
 		self::assertCount( 10, $this->keys( $this->drift( $ids['cs'] ) ) );
 		$this->repair( $ids['cs'] );
@@ -144,14 +144,45 @@ class CopyFieldsTest extends WpmlTestCase {
 	public function test_finds_and_repairs_a_repeater_row(): void {
 		$ids = $this->createTranslated( 'page', array( 'cs' => 'a', 'en' => 'b' ) );
 		foreach ( $ids as $language => $id ) {
-			$this->write( $id, 'rooms', '1', 'field_tk_rooms' );
-			$this->write( $id, 'rooms_0_size', 'cs' === $language ? '10' : '12', 'field_tk_room_size' );
+			$this->write( $id, 'rooms', '1', 'field_tk_copy_rooms' );
+			$this->write( $id, 'rooms_0_size', 'cs' === $language ? '10' : '12', 'field_tk_copy_room_size' );
 		}
 
 		self::assertSame( array( 'rooms_0_size' ), $this->keys( $this->drift( $ids['cs'] ) ) );
 		$this->repair( $ids['cs'] );
 
 		self::assertSame( '10', get_post_meta( $ids['en'], 'rooms_0_size', true ) );
+	}
+
+	/**
+	 * WPML writes to a language that is switched off, so the report must show it.
+	 */
+	public function test_an_inactive_language_is_reported(): void {
+		global $wpdb;
+		$ids = $this->createTranslated( 'page', array( 'cs' => 'a', 'en' => 'b' ) );
+		$this->write( $ids['en'], 'balcony', '5', 'field_tk_copy_balcony' );
+		$wpdb->update( $wpdb->prefix . 'icl_languages', array( 'active' => 0 ), array( 'code' => 'en' ) );
+
+		self::assertContains( 'balcony', $this->keys( $this->drift( $ids['cs'] ) ) );
+	}
+
+	public function test_a_value_without_a_key_row_on_the_original_is_left_alone(): void {
+		$ids   = $this->createTranslated( 'page', array( 'cs' => 'a', 'en' => 'b' ) );
+		$agent = $this->createTranslated( 'page', array( 'cs' => 'c', 'en' => 'd' ) );
+		$this->write( $ids['cs'], 'agent', (string) $agent['cs'], 'field_tk_copy_agent' );
+		$this->write( $ids['en'], 'agent', (string) $agent['en'], 'field_tk_copy_agent' );
+		$this->write( $ids['cs'], 'heading', 'Nadpis', 'field_tk_copy_heading' );
+		$this->write( $ids['en'], 'heading', 'Heading', 'field_tk_copy_heading' );
+		$GLOBALS['iclTranslationManagement']->settings['custom_fields_translation']['_heading'] = WPML_COPY_CUSTOM_FIELD;
+		foreach ( array( array( 'cs', '_agent' ), array( 'en', '_agent' ), array( 'cs', '_heading' ) ) as list( $language, $key ) ) {
+			$wpdb = $GLOBALS['wpdb'];
+			$wpdb->delete( $wpdb->postmeta, array( 'post_id' => $ids[ $language ], 'meta_key' => $key ) );
+		}
+
+		$plan = $this->drift( $ids['cs'] );
+
+		self::assertSame( array(), $plan->drifted() );
+		self::assertEqualsCanonicalizing( array( 'agent', '_heading' ), $plan->unresolved()[ $ids['cs'] ] );
 	}
 
 	public function test_only_originals_with_a_translation_are_listed(): void {

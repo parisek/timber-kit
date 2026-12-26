@@ -60,22 +60,37 @@ final class WpmlCopyFieldDrift implements HealthCheck {
 
 	public function run(): Result {
 		$plan = new CopyFieldDriftPlan();
-		$ids  = $this->fields->recentOriginals( $this->fields->postTypes(), $this->scan_limit );
-		foreach ( array_chunk( $ids, $this->batch_size ) as $batch ) {
-			$this->fields->inspect( $plan, $batch );
+		try {
+			$ids = $this->fields->recentOriginals( $this->fields->postTypes(), $this->scan_limit );
+			foreach ( array_chunk( $ids, $this->batch_size ) as $batch ) {
+				$this->fields->inspect( $plan, $batch );
+			}
+		} catch ( \RuntimeException $e ) {
+			return Result::recommended(
+				/* translators: %s: error message. */
+				sprintf( __( 'The Copy fields could not be compared. %s', 'timber-kit' ), $e->getMessage() )
+			);
 		}
 
 		if ( 0 === $plan->pairsChecked() ) {
 			return Result::good( __( 'No post has a translation, so there was nothing to compare.', 'timber-kit' ) );
 		}
 
-		$capped  = count( $ids ) >= $this->scan_limit
+		$notes   = count( $ids ) >= $this->scan_limit
 			? ' ' . sprintf(
 				/* translators: %d: scan limit. */
 				__( 'This check inspected the %d last modified originals only; the command `wp timber-kit wpml-sync-copy-fields` inspects every post.', 'timber-kit' ),
 				$this->scan_limit
 			)
 			: '';
+		$skipped = array_sum( array_map( 'count', $plan->unresolved() ) );
+		if ( $skipped > 0 ) {
+			$notes .= ' ' . sprintf(
+				/* translators: %d: number of values. */
+				__( '%d value(s) could not be compared, because the original has no ACF key row; see `wp timber-kit acf-key-rows`.', 'timber-kit' ),
+				$skipped
+			);
+		}
 		$drifted = $plan->drifted();
 
 		if ( array() === $drifted ) {
@@ -85,7 +100,7 @@ final class WpmlCopyFieldDrift implements HealthCheck {
 					__( 'Copy fields of %1$d original(s) match in all %2$d translation(s).', 'timber-kit' ),
 					$plan->sourcesChecked(),
 					$plan->pairsChecked()
-				) . $capped
+				) . $notes
 			);
 		}
 
@@ -109,8 +124,8 @@ final class WpmlCopyFieldDrift implements HealthCheck {
 				count( $drifted ),
 				$plan->sourcesDrifted(),
 				implode( '; ', $samples )
-			) . $capped,
-			'<p>' . __( 'Review the differences with `wp timber-kit wpml-sync-copy-fields`, then copy the original values with `--apply`.', 'timber-kit' ) . '</p>'
+			) . $notes,
+			'<p>' . __( 'Review the differences with `wp timber-kit wpml-sync-copy-fields`, then copy the original values with `--apply --all`.', 'timber-kit' ) . '</p>'
 		);
 	}
 }

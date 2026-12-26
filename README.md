@@ -815,17 +815,22 @@ knows about the fields; this command repairs the **values**.
 
 ```bash
 wp timber-kit wpml-sync-copy-fields                        # report: original and translated value of each difference
-wp timber-kit wpml-sync-copy-fields --apply                # copy the original values
+wp timber-kit wpml-sync-copy-fields --apply --all          # copy the original values
 wp timber-kit wpml-sync-copy-fields --post_type=flat
 wp timber-kit wpml-sync-copy-fields --apply --post=1651    # one original and its translations
 ```
 
 - **What it compares:** the keys WPML marks Copy, on originals and their
-  translations in active languages. That includes repeater rows WPML 5 resolves
-  at runtime. Fields marked Translate are never reported. Attachments are
-  scanned only with `--post_type=attachment`.
+  translations. That includes repeater rows WPML 5 resolves at runtime, and
+  translations in an inactive language, because WPML writes to them too. Fields
+  marked Translate are never reported. Attachments are scanned only with
+  `--post_type=attachment`.
 - **What it accepts as equal:** the id of the translated object in a reference
   field, a missing row against an empty one, and `5` against `"5"`.
+- **What it skips:** an ACF value whose original has no `_<name>` key row. ACFML
+  cannot tell the field type there and would write a wrong id. The command names
+  these values; run `wp timber-kit acf-key-rows --apply` first.
+- **`--apply` needs a scope:** `--post`, `--post_type` or `--all`.
 - **`--apply` can delete.** A value that only the translation has is deleted, as
   WPML does on a post save. The report counts these. Read it first.
 - **How it writes:** through WPML (`wpml_sync_custom_field`), one field at a

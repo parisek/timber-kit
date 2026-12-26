@@ -60,6 +60,7 @@ class CopyFieldsTest extends TestCase {
 			/** @var array<int, mixed> */
 			public array $args = array();
 			public string $sql = '';
+			public string $last_error = '';
 
 			/** @param list<object> $meta */
 			public function __construct( private readonly array $meta ) {
@@ -89,8 +90,8 @@ class CopyFieldsTest extends TestCase {
 	/**
 	 * @return list<string> Drifted keys.
 	 */
-	private function drift(): array {
-		$plan = new CopyFieldDriftPlan();
+	private function drift( ?CopyFieldDriftPlan $plan = null ): array {
+		$plan ??= new CopyFieldDriftPlan();
 		( new CopyFields() )->inspect( $plan, array( 1 ) );
 		$this->assertSame( 1, $plan->pairsChecked() );
 		return array_column( $plan->drifted(), 'key' );
@@ -154,6 +155,37 @@ class CopyFieldsTest extends TestCase {
 		Functions\when( 'wpml_resolve_custom_field_preferences' )->justReturn( array() );
 
 		$this->assertSame( array( 'cta' ), $this->drift() );
+	}
+
+	/**
+	 * The four ways an original can hold an ACF value without its key row.
+	 */
+	#[PreserveGlobalState( false )]
+	#[RunInSeparateProcess]
+	public function test_an_original_without_a_key_row_is_unresolved(): void {
+		$source      = array( 'heading' => 'Nadpis', 'agent' => '10', 'rooms_0_agent' => '10', 'price' => '1', 'intro' => 'a', '_intro' => 'field_intro' );
+		$translation = array( 'heading' => 'Heading', '_heading' => 'field_heading', 'agent' => '20', 'rooms_0_agent' => '20', 'price' => '2', 'intro' => 'a' );
+		$this->site( $source, $translation, array( '_heading', 'agent', 'rooms_0_agent', 'price', '_intro' ) );
+		$this->acf( array( 'field_rooms' => array( 'type' => 'repeater', 'sub_fields' => array() ) ) );
+		Functions\when( 'acf_get_field_groups' )->justReturn( array( array( 'key' => 'group_a' ) ) );
+		Functions\when( 'acf_get_fields' )->justReturn( array( array( 'name' => 'agent', 'key' => 'field_agent' ), array( 'name' => 'rooms', 'key' => 'field_rooms' ) ) );
+
+		$plan = new CopyFieldDriftPlan();
+
+		// `price` is no ACF field, and `_intro` is missing only in the translation.
+		$this->assertSame( array( 'price', '_intro' ), $this->drift( $plan ) );
+		$this->assertEqualsCanonicalizing( array( '_heading', 'agent', 'rooms_0_agent' ), $plan->unresolved()[1] );
+	}
+
+	#[PreserveGlobalState( false )]
+	#[RunInSeparateProcess]
+	public function test_a_failed_query_is_not_an_empty_answer(): void {
+		$this->site( array(), array(), array() );
+		$GLOBALS['wpdb']->last_error = 'Table is gone';
+
+		$this->expectException( \RuntimeException::class );
+		$this->expectExceptionMessage( 'Table is gone' );
+		( new CopyFields() )->originals( array( 'flat' ), 0, 50 );
 	}
 
 	#[PreserveGlobalState( false )]
