@@ -15,6 +15,7 @@ class PreferencePrunePlanTest extends TestCase {
 		return [
 			[ 'name' => 'balcony', 'type' => 'text' ],
 			[ 'name' => 'step_1_title', 'type' => 'text' ],
+			[ 'name' => '_own_4_title', 'type' => 'text' ],
 			[
 				'name'       => 'rows',
 				'type'       => 'repeater',
@@ -93,6 +94,7 @@ class PreferencePrunePlanTest extends TestCase {
 			'declared name with a number, group'  => [ 'hero_line_2_text' ],
 			'cloned name with a number'           => [ 'part_3_text' ],
 			'cloned name with a number, prefixed' => [ 'box_part_3_text' ],
+			'companion is itself a declared name' => [ 'own_4_title' ],
 			'number at the end'                   => [ 'gallery_3' ],
 		];
 	}

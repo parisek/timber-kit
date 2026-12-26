@@ -22,9 +22,11 @@ final class PostMetaKeys {
 
 		$existing = [];
 		foreach ( array_chunk( $keys, self::BATCH_SIZE ) as $batch ) {
+			// The column's collation ignores case, so a plain DISTINCT returns one
+			// spelling of `rows_0_a` and `Rows_0_a`. WPML looks keys up exactly.
 			$placeholders = implode( ', ', array_fill( 0, count( $batch ), '%s' ) );
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- placeholders string is built from array_fill, values go through prepare().
-			$found = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT meta_key FROM {$wpdb->postmeta} WHERE meta_key IN ( {$placeholders} )", $batch ) );
+			$found = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT CAST( meta_key AS BINARY ) FROM {$wpdb->postmeta} WHERE meta_key IN ( {$placeholders} )", $batch ) );
 			if ( '' !== $wpdb->last_error ) {
 				throw new \RuntimeException( 'Reading postmeta failed: ' . $wpdb->last_error );
 			}

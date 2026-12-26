@@ -73,7 +73,7 @@ final class PreferencePrunePlan {
 			$key = (string) $key;
 			if ( str_starts_with( $key, '_' ) ) {
 				++$this->companions;
-			} elseif ( isset( $this->fixed[ $key ] ) || 1 !== preg_match( self::ROW_INDEX, $key ) ) {
+			} elseif ( isset( $this->fixed[ $key ] ) || isset( $this->fixed[ '_' . $key ] ) || 1 !== preg_match( self::ROW_INDEX, $key ) ) {
 				++$this->plain;
 			} elseif ( isset( $locked[ $key ] ) || isset( $locked[ '_' . $key ] ) ) {
 				++$this->locked;
