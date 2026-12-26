@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.75.0] - 2026-12-26
+
 ### Added
 
 - `StarterBase::$twig_autoescape` (default `false`) escapes every value a Twig template prints, like the styleguide's
