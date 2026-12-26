@@ -20,6 +20,13 @@ namespace Parisek\TimberKit\Acfml;
  *   administrator set for another plugin's key.
  * - A key locked by a wpml-config.xml stays.
  *
+ * Entries with the preference Translate or Copy once are held back unless the
+ * caller includes them. WPML 4 puts every such key into the hash that tells
+ * whether a translation is up to date, also a key the post does not have. One
+ * removed key therefore marks the translations of every original as outdated on
+ * its next save. WPML 5 leaves empty values out, but still compares hashes that
+ * WPML 4 stored.
+ *
  * Pure logic: the caller passes the dictionary, the ACF fields and the keys
  * postmeta holds, so the class needs no WordPress.
  */
@@ -96,12 +103,16 @@ final class PreferencePrunePlan {
 	/**
 	 * Dictionary keys to remove: each orphaned key and its companion entry.
 	 *
-	 * @param list<string> $present Keys from {@see keysToCheck()} that postmeta holds.
+	 * @param list<string> $present      Keys from {@see keysToCheck()} that postmeta holds.
+	 * @param bool         $translatable Include the Translate and Copy once entries.
 	 * @return list<string>
 	 */
-	public function removals( array $present ): array {
+	public function removals( array $present, bool $translatable = false ): array {
 		$removals = [];
 		foreach ( $this->orphans( $present ) as $key ) {
+			if ( ! $translatable && $this->isHashed( $key ) ) {
+				continue;
+			}
 			$removals[] = $key;
 			if ( isset( $this->dictionary[ '_' . $key ] ) ) {
 				$removals[] = '_' . $key;
@@ -113,7 +124,7 @@ final class PreferencePrunePlan {
 
 	/**
 	 * @param list<string> $present Keys from {@see keysToCheck()} that postmeta holds.
-	 * @return array{total: int, plain: int, companions: int, indexed: int, present: int, locked: int, foreign: int, orphaned: int, families: array<string, int>}
+	 * @return array{total: int, plain: int, companions: int, indexed: int, present: int, locked: int, foreign: int, orphaned: int, translatable: int, families: array<string, int>}
 	 */
 	public function summary( array $present ): array {
 		$orphans  = $this->orphans( $present );
@@ -121,15 +132,16 @@ final class PreferencePrunePlan {
 		arsort( $families );
 
 		return [
-			'total'      => count( $this->dictionary ),
-			'plain'      => $this->plain,
-			'companions' => $this->companions,
-			'indexed'    => count( $this->candidates ) + $this->locked + $this->foreign,
-			'present'    => count( $this->candidates ) - count( $orphans ),
-			'locked'     => $this->locked,
-			'foreign'    => $this->foreign,
-			'orphaned'   => count( $orphans ),
-			'families'   => $families,
+			'total'        => count( $this->dictionary ),
+			'plain'        => $this->plain,
+			'companions'   => $this->companions,
+			'indexed'      => count( $this->candidates ) + $this->locked + $this->foreign,
+			'present'      => count( $this->candidates ) - count( $orphans ),
+			'locked'       => $this->locked,
+			'foreign'      => $this->foreign,
+			'orphaned'     => count( $orphans ),
+			'translatable' => count( array_filter( $orphans, $this->isHashed( ... ) ) ),
+			'families'     => $families,
 		];
 	}
 
@@ -144,6 +156,17 @@ final class PreferencePrunePlan {
 			$this->candidates,
 			static fn ( string $key ): bool => ! isset( $present[ $key ] ) && ! isset( $present[ '_' . $key ] )
 		) );
+	}
+
+	/** Whether WPML 4 puts the key or its companion into the content hash. */
+	private function isHashed( string $key ): bool {
+		foreach ( [ $key, '_' . $key ] as $entry ) {
+			if ( in_array( (int) ( $this->dictionary[ $entry ] ?? 0 ), [ PreferenceSyncPlan::PREF_TRANSLATE, PreferenceSyncPlan::PREF_COPY_ONCE ], true ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

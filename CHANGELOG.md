@@ -10,7 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - `wp timber-kit acfml-sync-preferences --prune` reports the WPML dictionary entries of repeater and flexible content rows
   that no post holds any more, and removes them with `--apply`. Plain field names, keys from a `wpml-config.xml` and keys
-  that are not ACF's always stay (#106).
+  that are not ACF's always stay. Entries set to Translate or Copy once go only with `--include-translatable`, because
+  their removal can mark translations as needing update on WPML 4 (#106).
 
 ### Fixed
 

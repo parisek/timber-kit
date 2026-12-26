@@ -30,6 +30,17 @@ class SitePress {
 }
 
 /**
+ * WPML 5.4+: remove stored preferences.
+ *
+ * @param array<int, string> $meta_keys
+ * @param string             $element_type 'post' or 'term'.
+ * @return bool
+ */
+function wpml_delete_custom_field_preferences( array $meta_keys, $element_type = 'post' ) {
+	return true;
+}
+
+/**
  * WPML 5.0+: preference for meta keys without a dictionary entry, as
  * answered by the `wpml_resolve_custom_field_preferences` filter chain.
  *

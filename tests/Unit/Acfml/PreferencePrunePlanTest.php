@@ -41,26 +41,45 @@ class PreferencePrunePlanTest extends TestCase {
 	}
 
 	public function test_removes_an_orphaned_row_key_with_its_companion(): void {
-		$plan = new PreferencePrunePlan( [ 'rows_7_title' => 2, '_rows_7_title' => 1 ], self::fields() );
+		$plan = new PreferencePrunePlan( [ 'rows_7_title' => 1, '_rows_7_title' => 1 ], self::fields() );
 
 		$this->assertSame( [ 'rows_7_title', '_rows_7_title' ], $plan->removals( [] ) );
 	}
 
+	/** @return array<string, array{int, int}> */
+	public static function hashedPreferences(): array {
+		return [
+			'translate'           => [ 2, 1 ],
+			'copy once'           => [ 3, 1 ],
+			'copy once companion' => [ 1, 3 ],
+		];
+	}
+
+	/** WPML 4 would mark the translations of every original as outdated. */
+	#[DataProvider( 'hashedPreferences' )]
+	public function test_removes_translatable_entries_only_on_request( int $value, int $companion ): void {
+		$plan = new PreferencePrunePlan( [ 'rows_7_title' => $value, '_rows_7_title' => $companion ], self::fields() );
+
+		$this->assertSame( [], $plan->removals( [] ) );
+		$this->assertSame( 1, $plan->summary( [] )['translatable'] );
+		$this->assertSame( [ 'rows_7_title', '_rows_7_title' ], $plan->removals( [], true ) );
+	}
+
 	public function test_keeps_a_row_key_that_postmeta_still_holds(): void {
-		$plan = new PreferencePrunePlan( [ 'rows_0_title' => 2, '_rows_0_title' => 1 ], self::fields() );
+		$plan = new PreferencePrunePlan( [ 'rows_0_title' => 1, '_rows_0_title' => 1 ], self::fields() );
 
 		$this->assertSame( [], $plan->removals( [ 'rows_0_title' ] ) );
 	}
 
 	public function test_keeps_the_pair_when_only_the_companion_row_is_left(): void {
-		$plan = new PreferencePrunePlan( [ 'rows_0_title' => 2, '_rows_0_title' => 1 ], self::fields() );
+		$plan = new PreferencePrunePlan( [ 'rows_0_title' => 1, '_rows_0_title' => 1 ], self::fields() );
 
 		$this->assertSame( [], $plan->removals( [ '_rows_0_title' ] ) );
 	}
 
 	/** Postmeta is asked for the value key and for the companion. */
 	public function test_asks_postmeta_for_both_keys_of_a_candidate(): void {
-		$plan = new PreferencePrunePlan( [ 'rows_7_title' => 2, 'balcony' => 1 ], self::fields() );
+		$plan = new PreferencePrunePlan( [ 'rows_7_title' => 1, 'balcony' => 1 ], self::fields() );
 
 		$this->assertSame( [ 'rows_7_title', '_rows_7_title' ], $plan->keysToCheck() );
 	}
@@ -80,7 +99,7 @@ class PreferencePrunePlanTest extends TestCase {
 
 	#[DataProvider( 'neverPruned' )]
 	public function test_never_prunes_a_key_without_a_row_index( string $key ): void {
-		$plan = new PreferencePrunePlan( [ $key => 2, '_' . $key => 1 ], self::fields() );
+		$plan = new PreferencePrunePlan( [ $key => 1, '_' . $key => 1 ], self::fields() );
 
 		$this->assertSame( [], $plan->removals( [] ) );
 	}
@@ -104,7 +123,7 @@ class PreferencePrunePlanTest extends TestCase {
 
 	/** The rows of a deleted field group are recognised by the ACF companion. */
 	public function test_prunes_rows_of_a_deleted_field_with_a_companion_entry(): void {
-		$plan = new PreferencePrunePlan( [ 'gone_0_title' => 2, '_gone_0_title' => 1 ], self::fields() );
+		$plan = new PreferencePrunePlan( [ 'gone_0_title' => 1, '_gone_0_title' => 1 ], self::fields() );
 
 		$this->assertSame( [ 'gone_0_title', '_gone_0_title' ], $plan->removals( [] ) );
 	}
@@ -118,14 +137,14 @@ class PreferencePrunePlanTest extends TestCase {
 	}
 
 	public function test_keeps_keys_locked_by_wpml_config(): void {
-		$plan = new PreferencePrunePlan( [ 'rows_7_title' => 2, '_rows_7_title' => 1 ], self::fields(), [ 'rows_7_title' ] );
+		$plan = new PreferencePrunePlan( [ 'rows_7_title' => 1, '_rows_7_title' => 1 ], self::fields(), [ 'rows_7_title' ] );
 
 		$this->assertSame( [], $plan->removals( [] ) );
 		$this->assertSame( 1, $plan->summary( [] )['locked'] );
 	}
 
 	public function test_a_locked_companion_keeps_the_pair(): void {
-		$plan = new PreferencePrunePlan( [ 'rows_7_title' => 2, '_rows_7_title' => 1 ], self::fields(), [ '_rows_7_title' ] );
+		$plan = new PreferencePrunePlan( [ 'rows_7_title' => 1, '_rows_7_title' => 1 ], self::fields(), [ '_rows_7_title' ] );
 
 		$this->assertSame( [], $plan->removals( [] ) );
 	}
@@ -165,6 +184,7 @@ class PreferencePrunePlanTest extends TestCase {
 			'locked'     => 0,
 			'foreign'    => 1,
 			'orphaned'   => 3,
+			'translatable' => 1,
 			'families'   => [ 'rows_*_items_*_image' => 2, 'rows_*_title' => 1 ],
 		], $plan->summary( [ 'rows_0_title' ] ) );
 	}

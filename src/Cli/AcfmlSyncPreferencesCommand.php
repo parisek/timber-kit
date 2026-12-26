@@ -69,6 +69,11 @@ class AcfmlSyncPreferencesCommand {
 	 * : Also remove the entries of repeater and flexible content rows that no
 	 *   post holds any more. Reports only, unless --apply is given too.
 	 *
+	 * [--include-translatable]
+	 * : With --prune, also remove the entries set to Translate or Copy once. On
+	 *   WPML 4, and on a site upgraded from it, the next save of any original
+	 *   can then mark its translations as needing update.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp timber-kit acfml-sync-preferences
@@ -94,8 +99,9 @@ class AcfmlSyncPreferencesCommand {
 		}
 
 		// WP-CLI passes `--no-apply` as false, so isset() is not enough.
-		$prune = false !== ( $assoc_args['prune'] ?? false );
-		$apply = false !== ( $assoc_args['apply'] ?? false ) && false === ( $assoc_args['dry-run'] ?? false );
+		$prune        = false !== ( $assoc_args['prune'] ?? false );
+		$translatable = false !== ( $assoc_args['include-translatable'] ?? false );
+		$apply        = false !== ( $assoc_args['apply'] ?? false ) && false === ( $assoc_args['dry-run'] ?? false );
 
 		$post_types = isset( $assoc_args['post_type'] )
 			? array_values( array_filter( array_map( 'trim', explode( ',', (string) $assoc_args['post_type'] ) ) ) )
@@ -162,7 +168,7 @@ class AcfmlSyncPreferencesCommand {
 		$removals = array();
 		if ( $prune ) {
 			try {
-				$removals = $this->planPrune( $current );
+				$removals = $this->planPrune( $current, $translatable );
 			} catch ( \RuntimeException $e ) {
 				\WP_CLI::error( $e->getMessage() . ' Nothing was written.' );
 				return;
@@ -186,23 +192,71 @@ class AcfmlSyncPreferencesCommand {
 		foreach ( $patch as $key => $pref ) {
 			$iclTranslationManagement->settings['custom_fields_translation'][ $key ] = $pref;
 		}
-		foreach ( $removals as $key ) {
-			unset( $iclTranslationManagement->settings['custom_fields_translation'][ $key ] );
+		if ( array() !== $patch ) {
+			$iclTranslationManagement->save_settings();
 		}
-		$iclTranslationManagement->save_settings();
+
+		$left = $this->remove( $removals );
+		if ( array() !== $left ) {
+			\WP_CLI::error( sprintf(
+				'WPML kept %d of %d entr(ies) to remove: %s%s',
+				count( $left ),
+				count( $removals ),
+				implode( ', ', array_slice( $left, 0, 10 ) ),
+				count( $left ) > 10 ? ', …' : ''
+			) );
+			return;
+		}
 
 		\WP_CLI::success( sprintf( 'Registered %d dictionary entr(ies).', count( $patch ) )
 			. ( $prune ? sprintf( ' Removed %d.', count( $removals ) ) : '' ) );
 	}
 
 	/**
+	 * Remove entries from the dictionary.
+	 *
+	 * WPML 5 keeps the dictionary in its own table and refuses a settings save
+	 * that drops more than half of it, with nothing but a log line. Its delete
+	 * function has no such limit. It is detected, not tied to a version. Both
+	 * paths are checked against the stored settings afterwards.
+	 *
+	 * @param list<string> $keys
+	 * @return list<string> Keys that are still stored.
+	 */
+	private function remove( array $keys ): array {
+		global $iclTranslationManagement;
+
+		if ( array() === $keys ) {
+			return array();
+		}
+
+		$has_api = function_exists( 'wpml_delete_custom_field_preferences' );
+		if ( $has_api ) {
+			wpml_delete_custom_field_preferences( $keys, 'post' );
+		}
+		// Also with the API: a later save in this request would write them back.
+		foreach ( $keys as $key ) {
+			unset( $iclTranslationManagement->settings['custom_fields_translation'][ $key ] );
+		}
+		if ( ! $has_api ) {
+			$iclTranslationManagement->save_settings();
+		}
+
+		$settings = get_option( 'icl_sitepress_settings' );
+		$stored   = is_array( $settings ) ? ( $settings['translation-management']['custom_fields_translation'] ?? array() ) : array();
+
+		return array_values( array_filter( $keys, static fn ( string $key ): bool => isset( $stored[ $key ] ) ) );
+	}
+
+	/**
 	 * Report the entries of rows that no longer exist and return their keys.
 	 *
 	 * @param array<int|string, int|string> $current Current dictionary.
+	 * @param bool                          $translatable Include Translate and Copy once entries.
 	 * @return list<string>
 	 * @throws \RuntimeException When ACF has no fields or postmeta cannot be read.
 	 */
-	private function planPrune( array $current ): array {
+	private function planPrune( array $current, bool $translatable ): array {
 		global $iclTranslationManagement;
 
 		$fields = array();
@@ -218,7 +272,7 @@ class AcfmlSyncPreferencesCommand {
 		$plan    = new PreferencePrunePlan( $current, $fields, is_array( $locked ) ? $locked : array() );
 		$present = PostMetaKeys::existing( $plan->keysToCheck() );
 		$summary = $plan->summary( $present );
-		$removed = $plan->removals( $present );
+		$removed = $plan->removals( $present, $translatable );
 
 		\WP_CLI::log( sprintf( 'Registered keys: %d', $summary['total'] ) );
 		\WP_CLI::log( sprintf( '  without a row index: %d (never removed)', $summary['plain'] ) );
@@ -238,12 +292,13 @@ class AcfmlSyncPreferencesCommand {
 		if ( count( $summary['families'] ) > 10 ) {
 			\WP_CLI::log( sprintf( '      … and %d more field(s)', count( $summary['families'] ) - 10 ) );
 		}
-		\WP_CLI::log( sprintf(
-			'Dictionary entries to remove: %d (%d + %d companion(s))',
-			count( $removed ),
-			$summary['orphaned'],
-			count( $removed ) - $summary['orphaned']
-		) );
+		if ( $summary['translatable'] > 0 && ! $translatable ) {
+			\WP_CLI::log( sprintf(
+				'Kept %d of them, set to Translate or Copy once: removing them can mark translations as needing update. Add --include-translatable to remove them too.',
+				$summary['translatable']
+			) );
+		}
+		\WP_CLI::log( sprintf( 'Dictionary entries to remove, companions included: %d', count( $removed ) ) );
 
 		return $removed;
 	}

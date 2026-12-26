@@ -820,12 +820,18 @@ entry, together with its `_<key>` companion entry, only when all of this holds:
   revisions included. `--post_type` does not narrow this check;
 - the key comes from ACF: a declared field has such rows, or the dictionary holds
   the companion. The report counts the others as "not recognised as ACF";
-- no `wpml-config.xml` sets the key.
+- no `wpml-config.xml` sets the key;
+- the entry is set to Copy or Don't translate. Entries set to Translate or Copy
+  once need `--include-translatable`: WPML 4 counts them into the hash that says
+  whether a translation is up to date, so after their removal the next save of
+  any original marks its translations as needing update. A site upgraded from
+  WPML 4 can still hold such hashes.
 
 Plain field names always stay, even for a field no post uses yet, because WPML
 neither translates nor copies a key without an entry. If a row comes back, saving
 the post in the editor or the next run of this command registers it again. Term
-meta entries are not covered. In a deploy, run `--prune` without `--apply` to see
+meta entries are not covered. WPML 4 also registers the rows of terms and options
+pages in this dictionary, so such an entry can go and come back on the next save. In a deploy, run `--prune` without `--apply` to see
 the growth; remove the entries by hand when the number is worth it.
 
 ## Block data migrations
