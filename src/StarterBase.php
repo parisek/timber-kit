@@ -348,7 +348,7 @@ class StarterBase extends Site {
 	 * whatever the field holds, a quote that closes the attribute included. With
 	 * the flag on, `{{ value }}` is escaped, and a template marks intended HTML
 	 * with `|raw`. The styleguide's counterpart is
-	 * `twig_options: {autoescape: html}`; turn both on together.
+	 * `bootstrap.autoescape: true`; turn both on together.
 	 *
 	 * Opt-in because it changes rendered output: a value that carries HTML and
 	 * is printed without `|raw` shows its tags as text, and

@@ -64,7 +64,8 @@ class TwigAutoescapeTest extends StarterBaseTestCase {
 		$twig = new Environment( new ArrayLoader( $templates ), $options );
 
 		$twig = $base->timber_twig( $twig );
-		$twig->addFilter( new TwigFilter( 'typography', static fn ( string $v ): string => '<i>' . $v . '</i>', [ 'is_safe' => [ 'html' ] ] ) );
+		$real = $twig->getExtension( TypographyExtension::class )->getFilters()[0];
+		$twig->addFilter( new TwigFilter( 'typography', static fn ( string $v ): string => '<i>' . $v . '</i>', [ 'is_safe' => [ 'html' ], 'pre_escape' => $real->getPreEscape() ] ) );
 
 		return $twig;
 	}
@@ -113,6 +114,7 @@ class TwigAutoescapeTest extends StarterBaseTestCase {
 		return [
 			'attribute' => [ '<a href="{{ v }}">', '<a href="' . self::INJECTION . '">', '<a href="' . self::ESCAPED . '">' ],
 			'text'      => [ '{{ v }}', self::INJECTION, self::ESCAPED ],
+			'typography' => [ '{{ v|typography }}', '<i>' . self::INJECTION . '</i>', '<i>' . self::ESCAPED . '</i>' ],
 		];
 	}
 
@@ -130,7 +132,7 @@ class TwigAutoescapeTest extends StarterBaseTestCase {
 	public static function unchangedPrints(): array {
 		return [
 			'richtext with raw'      => [ '{{ rich|raw }}' ],
-			'typography'             => [ '{{ rich|typography }}' ],
+			'typography'             => [ '{{ rich|raw|typography }}' ],
 			'component function'     => [ '{{ component_card({ body: rich }) }}' ],
 			'page function'          => [ '{{ page_front({ body: rich }) }}' ],
 			'component in a set, raw' => [ '{% set c = component_card({ body: rich }) %}{{ c|raw }}' ],

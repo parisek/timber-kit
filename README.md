@@ -1759,8 +1759,9 @@ class Base extends \Parisek\TimberKit\StarterBase {
 }
 ```
 
-Turn on `twig_options: {autoescape: html}` in the styleguide at the same time,
-so both environments print the same HTML.
+Set `bootstrap.autoescape: true` in `styleguide.yaml` at the same time, so both
+environments print the same HTML. `twig_options: {autoescape: html}` is not
+enough: it does not escape the input of `|typography`.
 
 The flag is off by default. The default changes in 2.0 at the earliest (#66).
 
@@ -1812,6 +1813,10 @@ as `gtm_container()` and `function('wp_head')`.
 
 ##### What it does not cover
 
+- `_xt()`, `__t()`, `_nt()` and `_nxt()` print their text as HTML. Pass source
+  strings, not CMS values.
+- `|raw` does not clean a value. Use it only for HTML that WordPress or your code
+  has sanitised.
 - Escaping does not validate a URL. `javascript:` in a `href` stays. Use
   `|esc_url` for a URL you do not trust.
 - A value inside `<script>` needs `|json_encode|raw` or `|e('js')`. HTML
