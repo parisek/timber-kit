@@ -321,7 +321,15 @@ final class DevMediaProxy {
 			// production's.
 			if ( self::remote_variant_exists( $remote_variant['src'] ) ) {
 				$remote_variant['src'] = Resizer::appendCacheVersion( $remote_variant['src'], $cache_version );
-				$remote_images[] = $remote_variant;
+				$files = [];
+				foreach ( $variant['srcset_variants'] ?? [] as $size ) {
+					$file = self::build_remote_resizer_variant( $size, $filename, $default_image, $target_format, $image_cache_dir, $uploads_base_url );
+					if ( self::remote_variant_exists( $file['src'] ) ) {
+						$file['src'] = Resizer::appendCacheVersion( $file['src'], $cache_version );
+						$files[] = $file;
+					}
+				}
+				$remote_images[] = Resizer::withSrcset( $remote_variant, $files );
 			}
 		}
 

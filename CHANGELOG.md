@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- `StarterBase::$resizer_srcset` (default empty) and the filter `timber_kit_resizer_srcset` write several files per
+  resizer variant. The value is a list of factors of the tuple size, for example `array( 0.5, 2 )`. Each entry gains
+  `srcset`, a list of `src` and `width` that a template prints with `w` descriptors. No file is larger than its source.
+  With the setting empty the output does not change (#301).
+
 ## [1.75.0] - 2026-12-26
 
 ### Added

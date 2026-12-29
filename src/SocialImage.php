@@ -148,7 +148,7 @@ class SocialImage {
 		$spec = self::spec( $options );
 		$resizer = $resizer ?? new Resizer();
 
-		$variants = $resizer->resizer( $image, [ $spec ] );
+		$variants = $resizer->resizer( $image, [ $spec + [ 'srcset' => false ] ] );
 		$source_src = self::sourceUrl( $image );
 
 		foreach ( $variants as $variant ) {

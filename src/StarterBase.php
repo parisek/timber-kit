@@ -1245,6 +1245,19 @@ class StarterBase extends Site {
 	protected string $resizer_cache_version = '';
 
 	/**
+	 * Factors of the tuple size for additional files of each resizer variant.
+	 *
+	 * Empty by default: one file per variant, output unchanged. With
+	 * `array( 0.5, 2 )` each entry gains `srcset`, a list of the same cut at half,
+	 * full and double size, so the browser can pick by painted width and pixel
+	 * density. The template must print the key. No file is larger than its
+	 * source. The first render after a change encodes the additional files.
+	 *
+	 * @var array<int, float|int>
+	 */
+	protected array $resizer_srcset = array();
+
+	/**
 	 * Which field holds each post type's social preview image.
 	 *
 	 * `[ 'project' => 'hero_image' ]`, or a list to try in order:
@@ -1836,6 +1849,10 @@ class StarterBase extends Site {
 		if ( '' !== $this->resizer_cache_version ) {
 			$version = $this->resizer_cache_version;
 			add_filter( 'timber_kit_resizer_cache_version', static fn (): string => $version );
+		}
+		if ( array() !== $this->resizer_srcset ) {
+			$factors = $this->resizer_srcset;
+			add_filter( 'timber_kit_resizer_srcset', static fn (): array => $factors );
 		}
 		if ( $this->resizer_source_path_in_cache_key ) {
 			// Default is false (the historic flat paths). Opting in relocates
