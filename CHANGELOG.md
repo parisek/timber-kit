@@ -8,11 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- `wp timber-kit acfml-sync-preferences --prune` reports the WPML dictionary entries of repeater and flexible content rows
+  that no post holds any more, and removes them with `--apply`. Plain field names, keys from a `wpml-config.xml` and keys
+  that are not ACF's always stay. Entries set to Translate or Copy once go only with `--include-translatable`, because
+  their removal can mark translations as needing update on WPML 4 (#106).
 - `wp timber-kit wpml-sync-copy-fields` finds translations whose WPML Copy fields no longer match the original, for
   example after an importer wrote the original without saving the post. It reports by default and copies the original
   values with `--apply`, which needs `--post`, `--post_type` or `--all`. `--apply` deletes a value that only the translation has, as WPML does on a post save (#102).
 - Site Health check `wpml_copy_field_drift` (with `$site_health`, only where WPML runs) reports the same differences on the
   500 last modified originals (#102).
+
+### Fixed
+
+- `wp timber-kit acfml-sync-preferences` no longer writes when it gets `--no-apply`, or `--dry-run` together with
+  `--apply`.
 
 ## [1.75.0] - 2026-12-26
 

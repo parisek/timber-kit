@@ -779,14 +779,16 @@ of every post would produce. Intended as a deploy step after
 wp timber-kit acfml-sync-preferences                          # dry-run report
 wp timber-kit acfml-sync-preferences --apply                  # write the entries
 wp timber-kit acfml-sync-preferences --apply --post_type=room_type
+wp timber-kit acfml-sync-preferences --prune                  # also report entries of rows that no longer exist
+wp timber-kit acfml-sync-preferences --prune --apply          # write the entries and remove those
 ```
 
 A value without its `_<key>` companion is invisible to this command; run
 `wp timber-kit acf-key-rows --apply` first (see § ACF key rows).
 
 Dry-run by default; idempotent (a second run writes nothing); patch-only merge
-(never rebuilds or prunes the dictionary, existing `_<key>` companion entries
-are never overwritten). Keys resolving to **different** preferences across
+(never rebuilds the dictionary, removes entries only with `--prune`, existing
+`_<key>` companion entries are never overwritten). Keys resolving to **different** preferences across
 posts are reported as conflicts and skipped — never guessed. Scope is postmeta
 of the current site; on multisite run per-site via `wp --url=…`.
 
@@ -804,6 +806,33 @@ and ACFML answers companions Copy once in localization mode. On WPML 4 nothing c
 Applying newly-translatable keys triggers WPML's ProcessNewTranslatableFields
 background task — affected translations get flagged as needing update, which
 is the point: translators see the previously invisible backlog.
+
+**Removing entries of deleted rows (`--prune`).** WPML registers the exact meta
+key, and ACF puts the row index into it (`rows_7_title`), so the dictionary keeps
+an entry for every repeater or flexible content row that ever existed. On one
+site 86 % of the Copy entries were such keys. The size matters where WPML walks
+the whole list, such as an import that syncs Copy fields. `--prune` removes an
+entry, together with its `_<key>` companion entry, only when all of this holds:
+
+- the key has a row index, and a number inside a declared field name
+  (`step_1_title`) does not count as one;
+- no postmeta row on the site holds the key or its companion, on any post,
+  revisions included. `--post_type` does not narrow this check;
+- the key comes from ACF: a declared field has such rows, or the dictionary holds
+  the companion. The report counts the others as "not recognised as ACF";
+- no `wpml-config.xml` sets the key;
+- the entry is set to Copy or Don't translate. Entries set to Translate or Copy
+  once need `--include-translatable`: WPML 4 counts them into the hash that says
+  whether a translation is up to date, so after their removal the next save of
+  any original marks its translations as needing update. A site upgraded from
+  WPML 4 can still hold such hashes.
+
+Plain field names always stay, even for a field no post uses yet, because WPML
+neither translates nor copies a key without an entry. If a row comes back, saving
+the post in the editor or the next run of this command registers it again. Term
+meta entries are not covered. WPML 4 also registers the rows of terms and options
+pages in this dictionary, so such an entry can go and come back on the next save. In a deploy, run `--prune` without `--apply` to see
+the growth; remove the entries by hand when the number is worth it.
 
 ### WPML Copy field sync
 
@@ -1049,7 +1078,7 @@ of these went undocumented for several releases.
 | `wp timber-kit svg-dimensions` | Derives and stores intrinsic `width`/`height` for SVG attachments that have none. See § SVG dimensions. |
 | `wp timber-kit convert-utf8mb4` | Converts legacy `utf8` tables and columns to `utf8mb4`. |
 | `wp timber-kit acf-key-rows` | Finds ACF values without their `_<name>` key row, which `Helpers::formatFields()` cannot see. Dry-run by default, `--apply` to add the rows. See § ACF key rows. |
-| `wp timber-kit acfml-sync-preferences` | Reconciles WPML translation preferences for programmatically written ACF meta. See § ACFML preference sync. |
+| `wp timber-kit acfml-sync-preferences` | Reconciles WPML translation preferences for programmatically written ACF meta; `--prune` also removes entries of rows that no longer exist. Dry-run by default, `--apply` to write. See § ACFML preference sync. |
 | `wp timber-kit wpml-sync-copy-fields` | Finds translations whose Copy fields no longer match the original. Dry-run by default, `--apply` to copy the original values. See § WPML Copy field sync. |
 | `wp timber-kit wpml-cleanup-theme-domain` | Purges WPML String Translation rows and compiled files left behind for a text domain that is no longer registered with ST. See § WPML theme-domain cleanup. |
 | `wp timber-kit wpml-block-override-audit` | Lists the published pages `$wpml_block_override_skip_wp_editor` would change. Read-only. See § Auditing pages translated in the WordPress editor. |
@@ -1058,7 +1087,7 @@ of these went undocumented for several releases.
 | `wp timber-kit clear-image-cache` | Deletes resizer derivatives so they regenerate: all, one `--format`, or selected images by attachment ID or file name. Dry-run by default, `--apply` to delete. See § Clearing the image cache. |
 | `wp timber-kit regenerate-image-cache` | Re-encodes resizer derivatives at their existing paths, so none of them is ever missing. Dry-run by default, `--apply` to write. See § Regenerating the image cache. |
 
-Write flags differ between commands: `acf-key-rows`, `wpml-sync-copy-fields`, `migrate-image-cache`, `rescale-originals`, `clear-image-cache` and `regenerate-image-cache` write only with `--apply`; `wpml-block-override-audit` only reads; the others write by default and take `--dry-run`. Check `wp help timber-kit <command>`.
+Write flags differ between commands: `acf-key-rows`, `acfml-sync-preferences`, `wpml-sync-copy-fields`, `migrate-image-cache`, `rescale-originals`, `clear-image-cache` and `regenerate-image-cache` write only with `--apply`; `wpml-block-override-audit` only reads; the others write by default and take `--dry-run`. Check `wp help timber-kit <command>`.
 
 ---
 
