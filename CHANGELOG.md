@@ -13,6 +13,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   with more than one size gains `srcset`, a list of `src` and `width` that a template prints with `w` descriptors. No
   additional file is larger than its source.
   With the setting empty the output does not change (#301).
+- `wp timber-kit wpml-sync-copy-fields` finds translations whose WPML Copy fields no longer match the original, for
+  example after an importer wrote the original without saving the post. It reports by default and copies the original
+  values with `--apply`, which needs `--post`, `--post_type` or `--all`. `--apply` deletes a value that only the translation has, as WPML does on a post save (#102).
+- Site Health check `wpml_copy_field_drift` (with `$site_health`, only where WPML runs) reports the same differences on the
+  500 last modified originals (#102).
 
 ## [1.75.0] - 2026-12-26
 
