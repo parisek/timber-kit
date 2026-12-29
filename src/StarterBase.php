@@ -25,6 +25,7 @@ use Drupal\Component\Attribute\AttributeCollection;
 use Parisek\Twig\AttributeExtension;
 use Parisek\Twig\TypographyExtension;
 use Parisek\TimberKit\BlockRenderer;
+use Parisek\TimberKit\Wpml\CopyFields;
 use Parisek\TimberKit\Wpml\MenuSyncReadOnly;
 use Parisek\TimberKit\Breeze\AdParameters;
 use Parisek\TimberKit\Breeze\Health\AdParametersIgnored;
@@ -44,6 +45,7 @@ use Parisek\TimberKit\Health\Check\SiteHealthTestCheck;
 use Parisek\TimberKit\Health\Check\Utf8mb4Tables;
 use Parisek\TimberKit\Health\Check\AcfKeyRowsPresent;
 use Parisek\TimberKit\Acf\KeyRows;
+use Parisek\TimberKit\Health\Check\WpmlCopyFieldDrift;
 use Parisek\TimberKit\Health\Check\WpVersionHidden;
 use Parisek\TimberKit\Health\Check\XmlrpcDisabled;
 use Parisek\TimberKit\Health\CheckRegistry;
@@ -1387,6 +1389,7 @@ class StarterBase extends Site {
 		\WP_CLI::add_command( 'timber-kit convert-utf8mb4', \Parisek\TimberKit\Cli\ConvertUtf8mb4Command::class );
 		\WP_CLI::add_command( 'timber-kit updates', \Parisek\TimberKit\Cli\UpdatesCommand::class );
 		\WP_CLI::add_command( 'timber-kit acfml-sync-preferences', \Parisek\TimberKit\Cli\AcfmlSyncPreferencesCommand::class );
+		\WP_CLI::add_command( 'timber-kit wpml-sync-copy-fields', \Parisek\TimberKit\Cli\WpmlSyncCopyFieldsCommand::class );
 		\WP_CLI::add_command( 'timber-kit acf-key-rows', \Parisek\TimberKit\Cli\AcfKeyRowsCommand::class );
 		\WP_CLI::add_command( 'timber-kit wpml-cleanup-theme-domain', \Parisek\TimberKit\Cli\WpmlCleanupThemeDomainCommand::class );
 		\WP_CLI::add_command( 'timber-kit wpml-block-override-audit', \Parisek\TimberKit\Cli\WpmlBlockOverrideAuditCommand::class );
@@ -2038,6 +2041,11 @@ class StarterBase extends Site {
 
 		if ( function_exists( 'acf_get_field_groups' ) ) {
 			$checks[] = new AcfKeyRowsPresent();
+		}
+
+		// Only where WPML runs: without it there is no translation to compare.
+		if ( CopyFields::isAvailable() ) {
+			$checks[] = new WpmlCopyFieldDrift();
 		}
 
 		// Only while the kit actually removes the SEO plugin's list: that is
