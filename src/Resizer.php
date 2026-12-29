@@ -921,10 +921,10 @@ class Resizer {
 	 * The same cut at the other sizes of the `srcset` list.
 	 *
 	 * A size never exceeds the source: a factor above it stops at the largest
-	 * box of the tuple's aspect ratio. An unknown source size gives no factor
-	 * above 1, because the file could be an upscale, and no list where the width
-	 * follows from the source ratio. `smart-crop` gets no list:
-	 * it cuts a region without scaling, so each size shows a different picture.
+	 * box of the tuple's aspect ratio. An unknown source size gives no
+	 * list: a file could be an upscale, and a template needs the size of the
+	 * fallback for `sizes="auto"`. `smart-crop` gets no list, because it cuts a
+	 * region without scaling, so each size shows a different picture.
 	 *
 	 * @param array<string, mixed> $variant       Normalized variant.
 	 * @param int                  $source_width  Source width, 0 when unknown.
@@ -933,21 +933,19 @@ class Resizer {
 	 * @return array<int, array<string, mixed>> Normalized variants without the tuple's own.
 	 */
 	private function srcsetVariants( array $variant, int $source_width, int $source_height, string $segment ): array {
+		if ( $source_width <= 0 || $source_height <= 0 ) {
+			return [];
+		}
 		if ( [] === $this->srcset_factors || 'smart-crop' === $variant['image_style'] || false === ( $variant['srcset'] ?? null ) ) {
 			return [];
 		}
 
 		$width  = (int) $variant['width'];
 		$height = (int) $variant['height'];
-		$limit  = 1.0;
-		if ( $source_width > 0 && $source_height > 0 ) {
-			$limit = min(
-				$width > 0 ? $source_width / $width : INF,
-				$height > 0 ? $source_height / $height : INF
-			);
-		} elseif ( $height > 0 && ! in_array( $variant['image_style'], [ 'crop', 'center', 'top', 'bottom', 'left', 'right' ], true ) ) {
-			return [];
-		}
+		$limit  = min(
+			$width > 0 ? $source_width / $width : INF,
+			$height > 0 ? $source_height / $height : INF
+		);
 
 		$variants = [];
 		$widths = [ self::producedDimensions( $variant, $source_width, $source_height )[0] ];

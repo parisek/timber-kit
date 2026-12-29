@@ -153,15 +153,8 @@ class SrcsetTest extends ResizerTestCase {
 		}
 	}
 
-	public function test_an_unknown_source_size_gives_no_larger_file(): void {
-		$images = $this->resize( [ 0.5, 2 ], [ 300, 200, '', 'center' ], [ 'width' => '', 'height' => '' ] );
-
-		$this->assertSame( [ 150, 300 ], self::widths( $images[0] ) );
-	}
-
-	public function test_an_unknown_source_size_gives_no_list_when_the_width_is_derived(): void {
-		// `max` fits the image into the box, so the real width needs the source ratio.
-		$images = $this->resize( [ 0.5 ], [ 300, 300, '', 'max' ], [ 'width' => '', 'height' => '' ] );
+	public function test_an_unknown_source_size_gives_no_list(): void {
+		$images = $this->resize( [ 0.5, 2 ], [ 300, 200, '', 'center' ], [ 'width' => 0, 'height' => 0 ] );
 
 		$this->assertArrayNotHasKey( 'srcset', $images[0] );
 	}
