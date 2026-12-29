@@ -96,6 +96,29 @@ class BuildCacheKeyTest extends BlockRendererTestCase {
 		$this->assertNotSame( $plain, $versioned );
 	}
 
+	public function test_key_changes_with_the_resizer_srcset(): void {
+		$attrs = [ 'data' => [], 'anchor' => '', 'className' => '' ];
+		$plain = self::callPrivate( 'buildCacheKey', [ 'acf/hero', $attrs, 1 ] );
+
+		Functions\when( 'apply_filters' )->alias(
+			static fn( string $tag, mixed $value, mixed ...$rest ) => 'timber_kit_resizer_srcset' === $tag ? [ 0.5, 2 ] : $value
+		);
+
+		$this->assertNotSame( $plain, self::callPrivate( 'buildCacheKey', [ 'acf/hero', $attrs, 1 ] ) );
+	}
+
+	public function test_unusable_srcset_factors_keep_the_existing_key(): void {
+		// INF and NAN are not JSON: the raw value would leave nothing to hash.
+		$attrs = [ 'data' => [], 'anchor' => '', 'className' => '' ];
+		$plain = self::callPrivate( 'buildCacheKey', [ 'acf/hero', $attrs, 1 ] );
+
+		Functions\when( 'apply_filters' )->alias(
+			static fn( string $tag, mixed $value, mixed ...$rest ) => 'timber_kit_resizer_srcset' === $tag ? [ INF, NAN, 1 ] : $value
+		);
+
+		$this->assertSame( $plain, self::callPrivate( 'buildCacheKey', [ 'acf/hero', $attrs, 1 ] ) );
+	}
+
 	public function test_an_empty_cache_version_keeps_existing_keys(): void {
 		$attrs = [ 'data' => [], 'anchor' => '', 'className' => '' ];
 		$expected = 'acf_block_' . md5( json_encode( [

@@ -305,6 +305,10 @@ final class BlockRenderer {
 		if ( '' !== $resizer_cache_version ) {
 			$cache_data['resizer_cache_version'] = $resizer_cache_version;
 		}
+		$resizer_srcset = Resizer::srcsetFactors();
+		if ( [] !== $resizer_srcset ) {
+			$cache_data['resizer_srcset'] = $resizer_srcset;
+		}
 		// The HTML differs between the modes. Added only when on, as above.
 		if ( Helpers::twigAutoescape() ) {
 			$cache_data['autoescape'] = true;
