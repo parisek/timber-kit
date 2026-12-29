@@ -313,6 +313,7 @@ final class DevMediaProxy {
 		$image_cache_dir = isset( $context['image_cache_dir'] ) && is_string( $context['image_cache_dir'] ) ? $context['image_cache_dir'] : ( defined( 'WP_CONTENT_DIR' ) ? WP_CONTENT_DIR . '/cache/image' : '/cache/image' );
 
 		$remote_images = [];
+		$sizes = [];
 		foreach ( $variants as $variant ) {
 			$remote_variant = self::build_remote_resizer_variant( $variant, $filename, $default_image, $target_format, $image_cache_dir, $uploads_base_url );
 			// Probe the bare URL, serve the versioned one. The origin serves the
@@ -321,16 +322,23 @@ final class DevMediaProxy {
 			// production's.
 			if ( self::remote_variant_exists( $remote_variant['src'] ) ) {
 				$remote_variant['src'] = Resizer::appendCacheVersion( $remote_variant['src'], $cache_version );
-				$files = [];
-				foreach ( $variant['srcset_variants'] ?? [] as $size ) {
-					$file = self::build_remote_resizer_variant( $size, $filename, $default_image, $target_format, $image_cache_dir, $uploads_base_url );
-					if ( self::remote_variant_exists( $file['src'] ) ) {
-						$file['src'] = Resizer::appendCacheVersion( $file['src'], $cache_version );
-						$files[] = $file;
-					}
-				}
-				$remote_images[] = Resizer::withSrcset( $remote_variant, $files );
+				$remote_images[] = $remote_variant;
+				$sizes[] = $variant['srcset_variants'] ?? [];
 			}
+		}
+
+		// After every tuple's own file: a probe over the limit reads as missing,
+		// and a lost size costs sharpness while a lost tuple costs the crop.
+		foreach ( $remote_images as $i => $remote_image ) {
+			$files = [];
+			foreach ( $sizes[ $i ] as $size ) {
+				$file = self::build_remote_resizer_variant( $size, $filename, $default_image, $target_format, $image_cache_dir, $uploads_base_url );
+				if ( self::remote_variant_exists( $file['src'] ) ) {
+					$file['src'] = Resizer::appendCacheVersion( $file['src'], $cache_version );
+					$files[] = $file;
+				}
+			}
+			$remote_images[ $i ] = Resizer::withSrcset( $remote_image, $files );
 		}
 
 		return $remote_images;

@@ -132,7 +132,7 @@ class SrcsetTest extends ResizerTestCase {
 			'height only'                                 => [ [ 0, 200 ], [ 150, 300, 900 ] ],
 			'both axes without a crop'                    => [ [ 300, 200, '', 'max' ], [ 150, 300, 900 ] ],
 			'tuple as large as the source'                => [ [ 900, 600, '', 'center' ], [ 450, 900 ] ],
-			'tuple larger than the source'                => [ [ 1200, 800, '', 'center' ], [ 600, 1200 ] ],
+			'tuple larger than the source'                => [ [ 1200, 800, '', 'center' ], [ 600, 900, 1200 ] ],
 			'smart-crop has no list'                      => [ [ 'width' => 900, 'height' => 600, 'crop' => 'smart-crop' ], [] ],
 			'a variant can opt out'                       => [ [ 'width' => 300, 'height' => 200, 'srcset' => false ], [] ],
 		];
@@ -157,6 +157,13 @@ class SrcsetTest extends ResizerTestCase {
 		$images = $this->resize( [ 0.5, 2 ], [ 300, 200, '', 'center' ], [ 'width' => '', 'height' => '' ] );
 
 		$this->assertSame( [ 150, 300 ], self::widths( $images[0] ) );
+	}
+
+	public function test_an_unknown_source_size_gives_no_list_when_the_width_is_derived(): void {
+		// `max` fits the image into the box, so the real width needs the source ratio.
+		$images = $this->resize( [ 0.5 ], [ 300, 300, '', 'max' ], [ 'width' => '', 'height' => '' ] );
+
+		$this->assertArrayNotHasKey( 'srcset', $images[0] );
 	}
 
 	public function test_unusable_factors_are_dropped(): void {

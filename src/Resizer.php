@@ -230,19 +230,22 @@ class Resizer {
 		$this->quality_in_cache_key = (bool) apply_filters( 'timber_kit_resizer_quality_in_cache_key', false );
 		$this->cache_version = trim( (string) apply_filters( 'timber_kit_resizer_cache_version', '' ) );
 		$this->source_path_in_cache_key = (bool) apply_filters( 'timber_kit_resizer_source_path_in_cache_key', false );
-		$this->srcset_factors = self::normalizeSrcsetFactors( apply_filters( 'timber_kit_resizer_srcset', [] ) );
+		$this->srcset_factors = self::srcsetFactors();
 	}
 
 	/**
-	 * Reduce the `timber_kit_resizer_srcset` value to usable factors.
+	 * The usable factors of the `timber_kit_resizer_srcset` filter.
 	 *
 	 * Factor 1 is dropped: the tuple's own file is always in the list. An
-	 * unusable value is dropped too, so a typo costs one size and not the page.
+	 * unusable value is dropped too, so a typo costs one size and not the page. The
+	 * block cache key uses the same list, so it changes when the files change.
 	 *
-	 * @param mixed $factors Filter value.
+	 * @internal
+	 *
 	 * @return array<int, float> Unique finite factors above 0, ascending.
 	 */
-	private static function normalizeSrcsetFactors( mixed $factors ): array {
+	public static function srcsetFactors(): array {
+		$factors = apply_filters( 'timber_kit_resizer_srcset', [] );
 		$usable = [];
 		foreach ( is_array( $factors ) ? $factors : [] as $factor ) {
 			$factor = is_numeric( $factor ) ? (float) $factor : 0.0;
@@ -919,7 +922,8 @@ class Resizer {
 	 *
 	 * A size never exceeds the source: a factor above it stops at the largest
 	 * box of the tuple's aspect ratio. An unknown source size gives no factor
-	 * above 1, because the file could be an upscale. `smart-crop` gets no list:
+	 * above 1, because the file could be an upscale, and no list where the width
+	 * follows from the source ratio. `smart-crop` gets no list:
 	 * it cuts a region without scaling, so each size shows a different picture.
 	 *
 	 * @param array<string, mixed> $variant       Normalized variant.
@@ -937,10 +941,12 @@ class Resizer {
 		$height = (int) $variant['height'];
 		$limit  = 1.0;
 		if ( $source_width > 0 && $source_height > 0 ) {
-			$limit = max( 1.0, min(
+			$limit = min(
 				$width > 0 ? $source_width / $width : INF,
 				$height > 0 ? $source_height / $height : INF
-			) );
+			);
+		} elseif ( $height > 0 && ! in_array( $variant['image_style'], [ 'crop', 'center', 'top', 'bottom', 'left', 'right' ], true ) ) {
+			return [];
 		}
 
 		$variants = [];

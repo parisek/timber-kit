@@ -1250,8 +1250,8 @@ class StarterBase extends Site {
 	 * Empty by default: one file per variant, output unchanged. With
 	 * `array( 0.5, 2 )` each entry gains `srcset`, a list of the same cut at half,
 	 * full and double size, so the browser can pick by painted width and pixel
-	 * density. The template must print the key. No file is larger than its
-	 * source. The first render after a change encodes the additional files.
+	 * density. The template must print the key. No additional file is larger than
+	 * its source. The first render after a change encodes the additional files.
 	 *
 	 * @var array<int, float|int>
 	 */
