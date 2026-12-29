@@ -107,6 +107,17 @@ class BuildCacheKeyTest extends BlockRendererTestCase {
 		$this->assertNotSame( $plain, self::callPrivate( 'buildCacheKey', [ 'acf/hero', $attrs, 1 ] ) );
 	}
 
+	public function test_key_changes_with_the_resizer_skip_upscale(): void {
+		$attrs = [ 'data' => [], 'anchor' => '', 'className' => '' ];
+		$plain = self::callPrivate( 'buildCacheKey', [ 'acf/hero', $attrs, 1 ] );
+
+		Functions\when( 'apply_filters' )->alias(
+			static fn( string $tag, mixed $value, mixed ...$rest ) => 'timber_kit_resizer_skip_upscale' === $tag ? true : $value
+		);
+
+		$this->assertNotSame( $plain, self::callPrivate( 'buildCacheKey', [ 'acf/hero', $attrs, 1 ] ) );
+	}
+
 	public function test_unusable_srcset_factors_keep_the_existing_key(): void {
 		// INF and NAN are not JSON: the raw value would leave nothing to hash.
 		$attrs = [ 'data' => [], 'anchor' => '', 'className' => '' ];
