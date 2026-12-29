@@ -284,6 +284,41 @@ class RegisterPerformanceHooksTest extends StarterBaseTestCase {
 		$this->assertSame( [ 0.5, 2 ], ( $callbacks['timber_kit_resizer_srcset'] )() );
 	}
 
+	public function test_resizer_skip_upscale_not_wired_by_default(): void {
+		$filters = [];
+		Functions\when( 'add_filter' )->alias( function ( $hook, ...$rest ) use ( &$filters ) {
+			$filters[] = $hook;
+		} );
+
+		$instance = $this->bareInstance();
+		$this->setProperty( $instance, 'speculation_rules', null );
+		$this->setProperty( $instance, 'warn_speculation_rules_plugin_redundant', false );
+		$this->setProperty( $instance, 'resizer_format_health', false );
+		$this->setProperty( $instance, 'resizer_skip_upscale', false );
+
+		$this->invokeRegisterPerformanceHooks( $instance );
+
+		$this->assertNotContains( 'timber_kit_resizer_skip_upscale', $filters );
+	}
+
+	public function test_resizer_skip_upscale_wired_when_on(): void {
+		$callbacks = [];
+		Functions\when( 'add_filter' )->alias( function ( $hook, $callback = null ) use ( &$callbacks ) {
+			$callbacks[ $hook ] = $callback;
+		} );
+
+		$instance = $this->bareInstance();
+		$this->setProperty( $instance, 'speculation_rules', null );
+		$this->setProperty( $instance, 'warn_speculation_rules_plugin_redundant', false );
+		$this->setProperty( $instance, 'resizer_format_health', false );
+		$this->setProperty( $instance, 'resizer_skip_upscale', true );
+
+		$this->invokeRegisterPerformanceHooks( $instance );
+
+		$this->assertArrayHasKey( 'timber_kit_resizer_skip_upscale', $callbacks );
+		$this->assertSame( '__return_true', $callbacks['timber_kit_resizer_skip_upscale'] );
+	}
+
 	public function test_resizer_quality_in_cache_key_no_override_by_default(): void {
 		$filters = [];
 		Functions\when( 'add_filter' )->alias( function ( $hook, ...$rest ) use ( &$filters ) {

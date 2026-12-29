@@ -174,6 +174,16 @@ class Resizer {
 	private array $srcset_factors;
 
 	/**
+	 * Whether a variant stops at the size of its source instead of enlarging it.
+	 *
+	 * Off by default: with it on, an image that takes its size from the file is
+	 * drawn smaller, so a project must check its layout.
+	 *
+	 * @var bool
+	 */
+	private bool $skip_upscale;
+
+	/**
 	 * Memoized allow-list of decodable input MIME types, per instance.
 	 *
 	 * Per instance, not per request: the theme builds one Resizer per `|resizer`
@@ -218,6 +228,8 @@ class Resizer {
 	 *     directory in its cache key (default: false)
 	 *   - `timber_kit_resizer_srcset` — factors of the tuple size for the additional
 	 *     files in `srcset` (default: empty, one file per variant)
+	 *   - `timber_kit_resizer_skip_upscale` — do not enlarge a source smaller than
+	 *     the variant (default: false)
 	 */
 	public function __construct() {
 		// Trimmed and lowercased, because every format comparison and the
@@ -231,6 +243,7 @@ class Resizer {
 		$this->cache_version = trim( (string) apply_filters( 'timber_kit_resizer_cache_version', '' ) );
 		$this->source_path_in_cache_key = (bool) apply_filters( 'timber_kit_resizer_source_path_in_cache_key', false );
 		$this->srcset_factors = self::srcsetFactors();
+		$this->skip_upscale = (bool) apply_filters( 'timber_kit_resizer_skip_upscale', false );
 	}
 
 	/**
@@ -753,7 +766,7 @@ class Resizer {
 
 	/**
 	 * @param array<string, mixed> $variant Associative variant specification.
-	 * @return array{width: int, height: int, media: int, image_style: string, quality: int, format: string, srcset?: false}
+	 * @return array{width: int, height: int, media: int, image_style: string, quality: int, format: string, srcset?: false, skip_upscale?: false}
 	 */
 	private function normalizeAssociativeVariant( array $variant ): array {
 		// `crop` is accepted alongside `image_style` because that is the word
@@ -763,7 +776,13 @@ class Resizer {
 		$format = $this->normalizeFormat( $variant['format'] ?? null );
 
 		// Carried only when a caller opts out, so other variants keep their shape.
-		$opt_out = false === ( $variant['srcset'] ?? null ) ? [ 'srcset' => false ] : [];
+		$opt_out = [];
+		if ( false === ( $variant['srcset'] ?? null ) ) {
+			$opt_out['srcset'] = false;
+		}
+		if ( false === ( $variant['skip_upscale'] ?? null ) ) {
+			$opt_out['skip_upscale'] = false;
+		}
 
 		return $opt_out + [
 			'width' => ( ! empty( $variant['width'] ) ) ? intval( $variant['width'] ) : 0,
@@ -918,6 +937,82 @@ class Resizer {
 	}
 
 	/**
+	 * Whether the encoder cuts this variant to exactly its width and height.
+	 *
+	 * @param array<string, mixed> $variant Normalized variant.
+	 */
+	private static function isExactCrop( array $variant ): bool {
+		return $variant['width'] > 0 && $variant['height'] > 0
+			&& in_array( $variant['image_style'], [ 'crop', 'center', 'top', 'bottom', 'left', 'right' ], true );
+	}
+
+	/**
+	 * The largest factor of a variant's size that does not enlarge the source.
+	 *
+	 * Without a crop the height step runs last and decides the size, so a width
+	 * beside it is no limit.
+	 *
+	 * @param array<string, mixed> $variant       Normalized variant.
+	 * @param int                  $source_width  Source width, above 0.
+	 * @param int                  $source_height Source height, above 0.
+	 * @return float `INF` for a variant with no size.
+	 */
+	private static function sourceLimit( array $variant, int $source_width, int $source_height ): float {
+		$by_width  = $variant['width'] > 0 ? $source_width / $variant['width'] : INF;
+		$by_height = $variant['height'] > 0 ? $source_height / $variant['height'] : INF;
+
+		return $variant['height'] > 0 && ! self::isExactCrop( $variant ) ? $by_height : min( $by_width, $by_height );
+	}
+
+	/**
+	 * A variant with its size multiplied. An axis of 0 stays free.
+	 *
+	 * @param array<string, mixed> $variant Normalized variant.
+	 * @param float                $factor  Factor above 0.
+	 * @return array<string, mixed> The variant, with the `cache_key` of the old size.
+	 */
+	private static function scaleVariant( array $variant, float $factor ): array {
+		foreach ( [ 'width', 'height' ] as $axis ) {
+			if ( $variant[ $axis ] > 0 ) {
+				$variant[ $axis ] = max( 1, (int) round( $variant[ $axis ] * $factor ) );
+			}
+		}
+
+		return $variant;
+	}
+
+	/**
+	 * Stop a variant at the largest box of its aspect ratio inside the source.
+	 *
+	 * A variant that fits keeps its size and so its path. An unknown source size
+	 * changes nothing. `smart-crop` with both axes stays, because it never scales.
+	 *
+	 * @param array<string, mixed> $variant       Normalized variant.
+	 * @param int                  $source_width  Source width, 0 when unknown.
+	 * @param int                  $source_height Source height, 0 when unknown.
+	 * @return array<string, mixed>
+	 */
+	private function fitVariantInSource( array $variant, int $source_width, int $source_height ): array {
+		if ( ! $this->skip_upscale || $source_width <= 0 || $source_height <= 0
+			|| false === ( $variant['skip_upscale'] ?? null ) ) {
+			return $variant;
+		}
+		if ( 'smart-crop' === $variant['image_style'] && $variant['width'] > 0 && $variant['height'] > 0 ) {
+			return $variant;
+		}
+
+		$limit = self::sourceLimit( $variant, $source_width, $source_height );
+		if ( $limit >= 1 ) {
+			return $variant;
+		}
+
+		$variant = self::scaleVariant( $variant, $limit );
+		$variant['cache_key'] = $this->variantDirname( $variant );
+
+		return $variant;
+	}
+
+	/**
 	 * The same cut at the other sizes of the `srcset` list.
 	 *
 	 * A size never exceeds the source: a factor above it stops at the largest
@@ -940,20 +1035,13 @@ class Resizer {
 			return [];
 		}
 
-		$width  = (int) $variant['width'];
-		$height = (int) $variant['height'];
-		$limit  = min(
-			$width > 0 ? $source_width / $width : INF,
-			$height > 0 ? $source_height / $height : INF
-		);
+		$limit = self::sourceLimit( $variant, $source_width, $source_height );
 
 		$variants = [];
 		$widths = [ self::producedDimensions( $variant, $source_width, $source_height )[0] ];
 		foreach ( $this->srcset_factors as $factor ) {
 			$factor = min( $factor, $limit );
-			$size = $variant;
-			$size['width']  = $width > 0 ? max( 1, (int) round( $width * $factor ) ) : 0;
-			$size['height'] = $height > 0 ? max( 1, (int) round( $height * $factor ) ) : 0;
+			$size = self::scaleVariant( $variant, $factor );
 
 			$produced = self::producedDimensions( $size, $source_width, $source_height )[0];
 			// A width of 0 is unknown, and a `w` descriptor needs a known one.
@@ -1607,7 +1695,7 @@ class Resizer {
 	 *   - positional — `[width, height, media_breakpoint, image_style, quality]`
 	 *   - associative — `['width' => …, 'height' => …, 'media' => …,
 	 *     'image_style' | 'crop' => …, 'quality' => …, 'format' => …,
-	 *     'srcset' => false]`
+	 *     'srcset' => false, 'skip_upscale' => false]`
 	 *
 	 * Missing values fall back to 0 / `'center'` / the configured default
 	 * quality / the request-wide output format.
@@ -1625,7 +1713,8 @@ class Resizer {
 	 * is always the unmodified original image as a fallback. With
 	 * `timber_kit_resizer_srcset` set, a variant entry can also have `srcset`: a
 	 * list of `src` and `width` for the same cut at several sizes, ascending.
-	 * `'srcset' => false` on a variant opts out. Returns an empty array when `$variants` is empty or `$image` has no usable `src`.
+	 * `'srcset' => false` on a variant opts out, and `'skip_upscale' => false`
+	 * opts out of `timber_kit_resizer_skip_upscale`. Returns an empty array when `$variants` is empty or `$image` has no usable `src`.
 	 *
 	 * @param array|mixed $image    Timber/WordPress image data. When an indexed
 	 *                              array is passed (multiple sizes), the last
@@ -1664,7 +1753,10 @@ class Resizer {
 		}
 
 		// Normalize and sort variants
-		$normalized_variants = $this->normalizeVariants( $variants );
+		$normalized_variants = array_map(
+			fn ( array $variant ): array => $this->fitVariantInSource( $variant, (int) $default_image['width'], (int) $default_image['height'] ),
+			$this->normalizeVariants( $variants )
+		);
 
 		$upload_dir = wp_upload_dir();
 		$basedir = $upload_dir['basedir'];

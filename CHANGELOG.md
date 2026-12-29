@@ -22,6 +22,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   with more than one size gains `srcset`, a list of `src` and `width` that a template prints with `w` descriptors. No
   additional file is larger than its source.
   With the setting empty the output does not change (#301).
+- `StarterBase::$resizer_skip_upscale` (default `false`) and the filter `timber_kit_resizer_skip_upscale` keep an upload
+  that is smaller than the resizer variant at its own size, cut to the variant's aspect ratio. An image that takes its
+  size from the file is then drawn smaller, so check the layout before you turn it on (#303).
 
 ### Fixed
 

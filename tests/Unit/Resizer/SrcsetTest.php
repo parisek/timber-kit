@@ -8,7 +8,7 @@ use Brain\Monkey\Functions;
 use Parisek\TimberKit\Resizer;
 use Parisek\TimberKit\SocialImage;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Tests\Unit\ResizerTestCase;
+use Tests\Unit\ResizerEncodeTestCase;
 
 /**
  * `timber_kit_resizer_srcset` adds files of the same cut at other sizes.
@@ -16,71 +16,7 @@ use Tests\Unit\ResizerTestCase;
  * Runs the real encoder on PNG, so the widths in the list are checked against
  * the files on disk and not against the arithmetic that produced them.
  */
-class SrcsetTest extends ResizerTestCase {
-
-	private string $dir = '';
-
-	/** @var array<string, mixed> */
-	private array $filters = [];
-
-	protected function setUp(): void {
-		parent::setUp();
-
-		if ( ! extension_loaded( 'gd' ) ) {
-			$this->markTestSkipped( 'GD is needed to write and read the images.' );
-		}
-		$this->dir = sys_get_temp_dir() . '/timber-kit-srcset-' . getmypid();
-		mkdir( $this->dir . '/uploads', 0777, true );
-
-		$this->filters = [
-			'timber_kit_resizer_target_format'   => 'png',
-			'timber_kit_resizer_image_cache_dir' => $this->dir . '/cache',
-		];
-		Functions\when( 'apply_filters' )->alias( fn ( $filter, $default ) => $this->filters[ $filter ] ?? $default );
-		Functions\when( 'wp_upload_dir' )->justReturn( [
-			'basedir' => $this->dir . '/uploads',
-			'baseurl' => 'https://example.com/wp-content/uploads',
-		] );
-		Functions\when( 'wp_check_filetype' )->justReturn( [ 'type' => 'image/png', 'ext' => 'png' ] );
-		Functions\when( 'sanitize_file_name' )->returnArg();
-		Functions\when( 'content_url' )->alias( fn ( $path = '' ) => 'https://example.com/' . $path );
-		Functions\when( 'wp_mkdir_p' )->alias( fn ( $path ) => mkdir( $path, 0777, true ) );
-	}
-
-	protected function tearDown(): void {
-		if ( is_dir( $this->dir ) ) {
-			$items = new \RecursiveIteratorIterator(
-				new \RecursiveDirectoryIterator( $this->dir, \FilesystemIterator::SKIP_DOTS ),
-				\RecursiveIteratorIterator::CHILD_FIRST
-			);
-			foreach ( $items as $item ) {
-				$item->isDir() ? rmdir( $item->getPathname() ) : unlink( $item->getPathname() );
-			}
-			rmdir( $this->dir );
-		}
-		parent::tearDown();
-	}
-
-	/**
-	 * @param array<int, mixed> $factors
-	 * @param array<mixed>      $variant
-	 * @param array<string, mixed> $meta
-	 * @return array<int, array<string, mixed>>
-	 */
-	private function resize( array $factors, array $variant, array $meta = [], int $width = 900, int $height = 600 ): array {
-		$image = imagecreatetruecolor( $width, $height );
-		imagepng( $image, $this->dir . '/uploads/hero.png' );
-		$this->filters['timber_kit_resizer_srcset'] = $factors;
-
-		return ( new Resizer() )->resizer(
-			$meta + [
-				'src'    => 'https://example.com/wp-content/uploads/hero.png',
-				'width'  => $width,
-				'height' => $height,
-			],
-			[ $variant ]
-		);
-	}
+class SrcsetTest extends ResizerEncodeTestCase {
 
 	/**
 	 * @param array<string, mixed> $entry
@@ -91,16 +27,19 @@ class SrcsetTest extends ResizerTestCase {
 	}
 
 	/**
-	 * @return array<int, string>
+	 * @param array<int, mixed>    $factors
+	 * @param array<mixed>         $variant
+	 * @param array<string, mixed> $meta
+	 * @return array<int, array<string, mixed>>
 	 */
-	private function directories(): array {
-		$names = array_map( 'basename', glob( $this->dir . '/cache/*' ) ?: [] );
-		sort( $names );
-		return $names;
+	private function resizeWith( array $factors, array $variant, array $meta = [] ): array {
+		$this->filters['timber_kit_resizer_srcset'] = $factors;
+
+		return $this->resize( $variant, $meta );
 	}
 
 	public function test_off_by_default_returns_no_key_and_writes_one_file(): void {
-		$images = $this->resize( [], [ 300, 200, '', 'center' ] );
+		$images = $this->resizeWith( [], [ 300, 200, '', 'center' ] );
 
 		$this->assertSame(
 			[ 'src', 'type', 'width', 'height', 'media', 'alt', 'caption', 'description' ],
@@ -110,7 +49,7 @@ class SrcsetTest extends ResizerTestCase {
 	}
 
 	public function test_the_entry_keeps_its_values_and_gains_an_ascending_list(): void {
-		$images = $this->resize( [ 2, 0.5 ], [ 300, 200, '', 'center' ] );
+		$images = $this->resizeWith( [ 2, 0.5 ], [ 300, 200, '', 'center' ] );
 
 		$this->assertSame( 300, $images[0]['width'] );
 		$this->assertSame( 200, $images[0]['height'] );
@@ -144,7 +83,7 @@ class SrcsetTest extends ResizerTestCase {
 	 */
 	#[DataProvider( 'shapes' )]
 	public function test_list_widths_match_the_files( array $variant, array $expected ): void {
-		$images = $this->resize( [ 0.5, 1, 3 ], $variant );
+		$images = $this->resizeWith( [ 0.5, 1, 3 ], $variant );
 
 		$this->assertSame( $expected, self::widths( $images[0] ) );
 		foreach ( $images[0]['srcset'] ?? [] as $file ) {
@@ -154,19 +93,19 @@ class SrcsetTest extends ResizerTestCase {
 	}
 
 	public function test_an_unknown_source_size_gives_no_list(): void {
-		$images = $this->resize( [ 0.5, 2 ], [ 300, 200, '', 'center' ], [ 'width' => 0, 'height' => 0 ] );
+		$images = $this->resizeWith( [ 0.5, 2 ], [ 300, 200, '', 'center' ], [ 'width' => 0, 'height' => 0 ] );
 
 		$this->assertArrayNotHasKey( 'srcset', $images[0] );
 	}
 
 	public function test_unusable_factors_are_dropped(): void {
-		$images = $this->resize( [ 'x', 0, -2, null, INF, NAN, '0.5', 0.5, 1 ], [ 300, 200, '', 'center' ] );
+		$images = $this->resizeWith( [ 'x', 0, -2, null, INF, NAN, '0.5', 0.5, 1 ], [ 300, 200, '', 'center' ] );
 
 		$this->assertSame( [ 150, 300 ], self::widths( $images[0] ) );
 	}
 
 	public function test_only_factor_one_gives_no_list(): void {
-		$this->assertArrayNotHasKey( 'srcset', $this->resize( [ 1 ], [ 300, 200, '', 'center' ] )[0] );
+		$this->assertArrayNotHasKey( 'srcset', $this->resizeWith( [ 1 ], [ 300, 200, '', 'center' ] )[0] );
 	}
 
 	public function test_the_list_follows_the_cache_key_settings(): void {
@@ -176,7 +115,7 @@ class SrcsetTest extends ResizerTestCase {
 		mkdir( $this->dir . '/uploads/2026/01', 0777, true );
 		imagepng( imagecreatetruecolor( 900, 600 ), $this->dir . '/uploads/2026/01/a.png' );
 
-		$images = $this->resize(
+		$images = $this->resizeWith(
 			[ 2 ],
 			[ 300, 200, '', 'center' ],
 			[ 'src' => 'https://example.com/wp-content/uploads/2026/01/a.png' ]

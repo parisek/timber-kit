@@ -1260,6 +1260,19 @@ class StarterBase extends Site {
 	protected array $resizer_srcset = array();
 
 	/**
+	 * Keep a small upload at its own size instead of enlarging it.
+	 *
+	 * Off by default: an upload smaller than a resizer variant is enlarged to it,
+	 * which adds bytes and no detail. Set **true** to stop at the largest box of
+	 * the variant's aspect ratio inside the upload. Only those variants get a new
+	 * path. Check images that take their size from the file, for example
+	 * `max-w-full h-auto` without `w-full`: they are drawn smaller.
+	 *
+	 * @var bool
+	 */
+	protected bool $resizer_skip_upscale = false;
+
+	/**
 	 * Which field holds each post type's social preview image.
 	 *
 	 * `[ 'project' => 'hero_image' ]`, or a list to try in order:
@@ -1856,6 +1869,9 @@ class StarterBase extends Site {
 		if ( array() !== $this->resizer_srcset ) {
 			$factors = $this->resizer_srcset;
 			add_filter( 'timber_kit_resizer_srcset', static fn (): array => $factors );
+		}
+		if ( $this->resizer_skip_upscale ) {
+			add_filter( 'timber_kit_resizer_skip_upscale', '__return_true' );
 		}
 		if ( $this->resizer_source_path_in_cache_key ) {
 			// Default is false (the historic flat paths). Opting in relocates

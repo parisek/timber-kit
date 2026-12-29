@@ -309,6 +309,9 @@ final class BlockRenderer {
 		if ( [] !== $resizer_srcset ) {
 			$cache_data['resizer_srcset'] = $resizer_srcset;
 		}
+		if ( apply_filters( 'timber_kit_resizer_skip_upscale', false ) ) {
+			$cache_data['resizer_skip_upscale'] = true;
+		}
 		// The HTML differs between the modes. Added only when on, as above.
 		if ( Helpers::twigAutoescape() ) {
 			$cache_data['autoescape'] = true;
