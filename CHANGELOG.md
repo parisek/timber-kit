@@ -17,16 +17,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
   values with `--apply`, which needs `--post`, `--post_type` or `--all`. `--apply` deletes a value that only the translation has, as WPML does on a post save (#102).
 - Site Health check `wpml_copy_field_drift` (with `$site_health`, only where WPML runs) reports the same differences on the
   500 last modified originals (#102).
-
-### Fixed
-
-- `wp timber-kit acfml-sync-preferences` no longer writes when it gets `--no-apply`, or `--dry-run` together with
-  `--apply`.
 - `StarterBase::$resizer_srcset` (default empty) and the filter `timber_kit_resizer_srcset` write several files per
   resizer variant. The value is a list of factors of the tuple size, for example `array( 0.5, 2 )`. An entry
   with more than one size gains `srcset`, a list of `src` and `width` that a template prints with `w` descriptors. No
   additional file is larger than its source.
   With the setting empty the output does not change (#301).
+
+### Fixed
+
+- `wp timber-kit acfml-sync-preferences` no longer writes when it gets `--no-apply`, or `--dry-run` together with
+  `--apply`.
 
 ## [1.75.0] - 2026-12-26
 
