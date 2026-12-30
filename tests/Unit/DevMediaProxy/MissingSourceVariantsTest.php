@@ -162,4 +162,39 @@ class MissingSourceVariantsTest extends TestCase {
 		$this->assertStringEndsWith( '/1200x630-center/hero.avif', $result[0]['src'] );
 		$this->assertStringEndsWith( '/600x315-center-q82/hero.jpeg', $result[1]['src'] );
 	}
+
+	public function test_the_srcset_holds_only_files_the_origin_has(): void {
+		Functions\when( 'apply_filters' )->returnArg( 2 );
+		Functions\when( 'is_wp_error' )->justReturn( false );
+		Functions\when( 'wp_remote_head' )->alias( fn ( $url ) => [ 'code' => str_contains( $url, '/600x315-' ) ? 404 : 200 ] );
+		Functions\when( 'wp_remote_retrieve_response_code' )->alias( fn ( $response ) => $response['code'] );
+
+		$sizes = array_map(
+			fn ( int $width, int $height ) => $this->variant( [ 'width' => $width, 'height' => $height, 'cache_key' => "{$width}x{$height}-center" ] ),
+			[ 600, 2400 ],
+			[ 315, 1260 ]
+		);
+		$result = $this->probe( [ $this->variant( [ 'srcset_variants' => $sizes ] ) ], '4' );
+
+		$this->assertSame( [ 1200, 2400 ], array_column( $result[0]['srcset'], 'width' ) );
+		$this->assertStringEndsWith( '/2400x1260-center/hero.avif?v=4', $result[0]['srcset'][1]['src'] );
+	}
+
+	public function test_the_tuples_are_probed_before_the_additional_files(): void {
+		Functions\when( 'apply_filters' )->alias(
+			fn ( $filter, $default ) => 'timber_kit_resizer_remote_variant_probe_limit' === $filter ? 2 : $default
+		);
+		Functions\when( 'is_wp_error' )->justReturn( false );
+		Functions\when( 'wp_remote_head' )->justReturn( [] );
+		Functions\when( 'wp_remote_retrieve_response_code' )->justReturn( 200 );
+
+		$size = $this->variant( [ 'width' => 600, 'height' => 315, 'cache_key' => '600x315-center' ] );
+		$result = $this->probe( [
+			$this->variant( [ 'srcset_variants' => [ $size ] ] ),
+			$this->variant( [ 'width' => 400, 'height' => 400, 'cache_key' => '400x400-center' ] ),
+		] );
+
+		$this->assertSame( [ 1200, 400 ], array_column( $result, 'width' ) );
+		$this->assertArrayNotHasKey( 'srcset', $result[0] );
+	}
 }

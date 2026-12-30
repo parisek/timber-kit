@@ -305,6 +305,17 @@ final class BlockRenderer {
 		if ( '' !== $resizer_cache_version ) {
 			$cache_data['resizer_cache_version'] = $resizer_cache_version;
 		}
+		$resizer_srcset = Resizer::srcsetFactors();
+		if ( [] !== $resizer_srcset ) {
+			$cache_data['resizer_srcset'] = $resizer_srcset;
+		}
+		if ( apply_filters( 'timber_kit_resizer_skip_upscale', false ) ) {
+			$cache_data['resizer_skip_upscale'] = true;
+		}
+		// The HTML differs between the modes. Added only when on, as above.
+		if ( Helpers::twigAutoescape() ) {
+			$cache_data['autoescape'] = true;
+		}
 		$default_key = self::CACHE_GROUP_PREFIX . md5( wp_json_encode( $cache_data ) );
 
 		return apply_filters( 'timber_kit/block_renderer/cache_key', $default_key, $cache_data, $block_name );

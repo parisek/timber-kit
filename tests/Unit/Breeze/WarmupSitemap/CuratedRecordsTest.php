@@ -6,6 +6,8 @@ namespace Tests\Unit\Breeze\WarmupSitemap;
 
 use Brain\Monkey;
 use Brain\Monkey\Functions;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Parisek\TimberKit\Breeze\WarmupSitemap;
 
@@ -33,11 +35,12 @@ final class CuratedRecordsTest extends TestCase {
 	/**
 	 * @param array<int, array<string, mixed>> $records
 	 * @param array<string, true>              $manual
+	 * @param array<string, string>            $types
 	 * @return array<int, array<string, mixed>>
 	 */
-	private function append( array $records, array $manual ): array {
+	private function append( array $records, array $manual, array $types = array() ): array {
 		$method = new \ReflectionMethod( WarmupSitemap::class, 'appendMissingManual' );
-		return $method->invoke( null, $records, $manual );
+		return $method->invoke( null, $records, $manual, $types );
 	}
 
 	public function test_a_curated_key_absent_from_the_sitemap_becomes_a_record(): void {
@@ -78,5 +81,50 @@ final class CuratedRecordsTest extends TestCase {
 		$input = array( array( 'url' => 'https://example.test/a/', 'key' => 'https://example.test/a/' ) );
 
 		$this->assertSame( $input, $this->append( $input, array() ) );
+	}
+
+	public function test_a_curated_record_carries_its_post_type(): void {
+		$records = $this->append( array(), array( 'https://example.test/b/' => true ), array( 'https://example.test/b/' => 'page' ) );
+
+		$this->assertSame( 'page', $records[0]['type'] );
+	}
+
+	public function test_a_key_without_a_known_post_type_gets_an_empty_one(): void {
+		// A term archive resolves to no post, and Breeze's own list is read as
+		// bare keys.
+		$records = $this->append(
+			array(),
+			array( 'https://example.test/term/' => true, 'https://example.test/breeze/' => true ),
+			array( 'https://example.test/term/' => '' )
+		);
+
+		$this->assertSame( array( '', '' ), array_column( $records, 'type' ) );
+	}
+
+	/**
+	 * Isolated because it defines breeze_get_option(), which other tests need
+	 * to be absent.
+	 */
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	public function test_a_page_named_in_both_lists_keeps_its_post_type(): void {
+		Functions\when( 'home_url' )->alias( static fn( string $path = '' ): string => 'https://example.test' . $path );
+		Functions\when( 'get_current_blog_id' )->justReturn( 1 );
+		Functions\when( 'wp_get_nav_menus' )->justReturn( array() );
+		Functions\when( 'url_to_postid' )->justReturn( 42 );
+		Functions\when( 'get_permalink' )->justReturn( 'https://example.test/blog/' );
+		Functions\when( 'get_post_type' )->justReturn( 'page' );
+		Functions\when( 'breeze_get_option' )->justReturn(
+			array( 'breeze-preload-cache-urls' => array( 'https://example.test/blog/' ) )
+		);
+		Functions\when( 'apply_filters' )->alias(
+			static fn( string $hook, $value = null, ...$rest ) => 'timberkit_warmup_curated_urls' === $hook ? array( '/blog/' ) : $value
+		);
+
+		$records = ( new \ReflectionMethod( WarmupSitemap::class, 'enrichRecords' ) )->invoke( null, array() );
+
+		$this->assertCount( 1, $records );
+		$this->assertSame( 'page', $records[0]['type'] );
+		$this->assertTrue( $records[0]['manual'] );
 	}
 }

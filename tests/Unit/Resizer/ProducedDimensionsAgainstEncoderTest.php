@@ -49,10 +49,11 @@ class ProducedDimensionsAgainstEncoderTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
-		foreach ( glob( $this->dir . '/*' ) ?: [] as $file ) {
-			unlink( $file );
-		}
+		// Empty when setUp() skipped: the pattern below would then be '/*'.
 		if ( is_dir( $this->dir ) ) {
+			foreach ( glob( $this->dir . '/*' ) ?: [] as $file ) {
+				unlink( $file );
+			}
 			rmdir( $this->dir );
 		}
 		parent::tearDown();

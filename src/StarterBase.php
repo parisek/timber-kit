@@ -13,6 +13,7 @@ namespace Parisek\TimberKit;
 use Timber\Site;
 use Timber\Timber;
 use Twig\Environment;
+use Twig\Runtime\EscaperRuntime;
 use Twig\TwigFilter;
 use Twig\TwigFunction;
 use Twig\Extension\StringLoaderExtension;
@@ -20,10 +21,14 @@ use Twig\Extra\String\StringExtension;
 use Symfony\Bridge\Twig\Extension\DumpExtension;
 use Symfony\Component\VarDumper\Cloner\VarCloner;
 use Parisek\TimberKit\Twig\UniqueIdExtension;
+use Drupal\Component\Attribute\AttributeCollection;
 use Parisek\Twig\AttributeExtension;
 use Parisek\Twig\TypographyExtension;
 use Parisek\TimberKit\BlockRenderer;
+use Parisek\TimberKit\Wpml\CopyFields;
 use Parisek\TimberKit\Wpml\MenuSyncReadOnly;
+use Parisek\TimberKit\Breeze\AdParameters;
+use Parisek\TimberKit\Breeze\Health\AdParametersIgnored;
 use Parisek\TimberKit\Breeze\Health\PreloadChainHealthy;
 use Parisek\TimberKit\Breeze\Health\SecurityHeadersSingleOnCacheHit;
 use Parisek\TimberKit\Breeze\ServerHeaders;
@@ -40,6 +45,7 @@ use Parisek\TimberKit\Health\Check\SiteHealthTestCheck;
 use Parisek\TimberKit\Health\Check\Utf8mb4Tables;
 use Parisek\TimberKit\Health\Check\AcfKeyRowsPresent;
 use Parisek\TimberKit\Acf\KeyRows;
+use Parisek\TimberKit\Health\Check\WpmlCopyFieldDrift;
 use Parisek\TimberKit\Health\Check\WpVersionHidden;
 use Parisek\TimberKit\Health\Check\XmlrpcDisabled;
 use Parisek\TimberKit\Health\CheckRegistry;
@@ -336,6 +342,22 @@ class StarterBase extends Site {
 
 	/** @var bool Remove updates and comments nodes from the admin toolbar. */
 	protected bool $cleanup_admin_bar = true;
+
+	/**
+	 * @var bool Escape every value a Twig template prints (`autoescape: html`).
+	 *
+	 * Timber builds Twig with autoescape off, so `href="{{ item.url }}"` prints
+	 * whatever the field holds, a quote that closes the attribute included. With
+	 * the flag on, `{{ value }}` is escaped, and a template marks intended HTML
+	 * with `|raw`. `|typography` escapes its input too, so rich text is
+	 * `|raw|typography`, and `{{ site.language_attributes }}` needs `|raw`.
+	 *
+	 * Opt-in because it changes rendered output: a value that carries HTML and
+	 * is printed without `|raw` shows its tags as text. The styleguide's
+	 * counterpart is `bootstrap.autoescape`; keep both the same. Checklist:
+	 * README, "Twig autoescape".
+	 */
+	protected bool $twig_autoescape = false;
 
 	/** @var bool Grant editor role theme_options cap, hide unnecessary admin pages, enable WPML translate. */
 	protected bool $editor_role_enhancements = true;
@@ -1225,6 +1247,32 @@ class StarterBase extends Site {
 	protected string $resizer_cache_version = '';
 
 	/**
+	 * Factors of the tuple size for additional files of each resizer variant.
+	 *
+	 * Empty by default: one file per variant, output unchanged. With
+	 * `array( 0.5, 2 )` each entry gains `srcset`, a list of the same cut at half,
+	 * full and double size, so the browser can pick by painted width and pixel
+	 * density. The template must print the key. No additional file is larger than
+	 * its source. The first render after a change encodes the additional files.
+	 *
+	 * @var array<int, float|int>
+	 */
+	protected array $resizer_srcset = array();
+
+	/**
+	 * Keep a small upload at its own size instead of enlarging it.
+	 *
+	 * Off by default: an upload smaller than a resizer variant is enlarged to it,
+	 * which adds bytes and no detail. Set **true** to stop at the largest box of
+	 * the variant's aspect ratio inside the upload. Only those variants get a new
+	 * path. Check images that take their size from the file, for example
+	 * `max-w-full h-auto` without `w-full`: they are drawn smaller.
+	 *
+	 * @var bool
+	 */
+	protected bool $resizer_skip_upscale = false;
+
+	/**
 	 * Which field holds each post type's social preview image.
 	 *
 	 * `[ 'project' => 'hero_image' ]`, or a list to try in order:
@@ -1299,6 +1347,7 @@ class StarterBase extends Site {
 		$this->setup_wpforms_attachment_size_guard();
 		$this->setup_breeze_warmup_sitemap();
 		$this->setup_breeze_server_headers();
+		$this->setup_breeze_ad_parameters();
 		$this->registerCliCommands();
 
 		parent::__construct();
@@ -1366,6 +1415,7 @@ class StarterBase extends Site {
 		\WP_CLI::add_command( 'timber-kit convert-utf8mb4', \Parisek\TimberKit\Cli\ConvertUtf8mb4Command::class );
 		\WP_CLI::add_command( 'timber-kit updates', \Parisek\TimberKit\Cli\UpdatesCommand::class );
 		\WP_CLI::add_command( 'timber-kit acfml-sync-preferences', \Parisek\TimberKit\Cli\AcfmlSyncPreferencesCommand::class );
+		\WP_CLI::add_command( 'timber-kit wpml-sync-copy-fields', \Parisek\TimberKit\Cli\WpmlSyncCopyFieldsCommand::class );
 		\WP_CLI::add_command( 'timber-kit acf-key-rows', \Parisek\TimberKit\Cli\AcfKeyRowsCommand::class );
 		\WP_CLI::add_command( 'timber-kit wpml-cleanup-theme-domain', \Parisek\TimberKit\Cli\WpmlCleanupThemeDomainCommand::class );
 		\WP_CLI::add_command( 'timber-kit wpml-block-override-audit', \Parisek\TimberKit\Cli\WpmlBlockOverrideAuditCommand::class );
@@ -1408,6 +1458,11 @@ class StarterBase extends Site {
 		add_filter( 'timber/locations', array( $this, 'register_timber_kit_namespace' ), 20 );
 		add_action( 'acf/save_post', array( BlockRenderer::class, 'flushPostBlockCache' ), 20 );
 		add_action( 'timber/twig/environment/options', array( $this, 'timber_cache_location' ), 10, 1 );
+		Helpers::setTwigAutoescape( $this->twig_autoescape );
+		if ( $this->twig_autoescape ) {
+			// After timber_cache_location(), whose path it extends.
+			add_filter( 'timber/twig/environment/options', array( $this, 'timber_twig_autoescape' ), 20 );
+		}
 		add_action( 'timber/image/new_url', array( $this, 'timber_image_new_url' ) );
 		add_action( 'timber/image/new_path', array( $this, 'timber_image_new_path' ) );
 	}
@@ -1811,6 +1866,13 @@ class StarterBase extends Site {
 			$version = $this->resizer_cache_version;
 			add_filter( 'timber_kit_resizer_cache_version', static fn (): string => $version );
 		}
+		if ( array() !== $this->resizer_srcset ) {
+			$factors = $this->resizer_srcset;
+			add_filter( 'timber_kit_resizer_srcset', static fn (): array => $factors );
+		}
+		if ( $this->resizer_skip_upscale ) {
+			add_filter( 'timber_kit_resizer_skip_upscale', '__return_true' );
+		}
 		if ( $this->resizer_source_path_in_cache_key ) {
 			// Default is false (the historic flat paths). Opting in relocates
 			// every derivative, a source at the uploads root included.
@@ -1976,6 +2038,7 @@ class StarterBase extends Site {
 		// too, when the web server is the only other source.
 		if ( $this->breeze_is_active() ) {
 			$checks[] = new SecurityHeadersSingleOnCacheHit();
+			$checks[] = new AdParametersIgnored();
 		}
 
 		// Same reason: only a site that enqueues the sidebar assets needs to
@@ -2011,6 +2074,11 @@ class StarterBase extends Site {
 
 		if ( function_exists( 'acf_get_field_groups' ) ) {
 			$checks[] = new AcfKeyRowsPresent();
+		}
+
+		// Only where WPML runs: without it there is no translation to compare.
+		if ( CopyFields::isAvailable() ) {
+			$checks[] = new WpmlCopyFieldDrift();
 		}
 
 		// Only while the kit actually removes the SEO plugin's list: that is
@@ -2148,6 +2216,22 @@ class StarterBase extends Site {
 		}
 
 		ServerHeaders::register( $this->resolve_breeze_server_headers() );
+	}
+
+	/**
+	 * Store the project's `timber_kit_breeze_ad_parameters` changes for Breeze.
+	 *
+	 * No flag: the feature is on only where wp-config.php loads
+	 * `wp-config/breeze-ad-parameters.php`, and does nothing without Breeze.
+	 *
+	 * @return void
+	 */
+	protected function setup_breeze_ad_parameters(): void {
+		if ( ! AdParameters::isRegistered() || ! $this->breeze_is_active() ) {
+			return;
+		}
+
+		add_action( 'wp_loaded', array( AdParameters::class, 'sync' ) );
 	}
 
 	/**
@@ -2468,8 +2552,14 @@ class StarterBase extends Site {
 		$twig->addExtension( new StringLoaderExtension() );
 		$twig->addExtension( new UniqueIdExtension() );
 		$twig->addExtension( new AttributeExtension() );
+		if ( $this->twig_autoescape ) {
+			// The extension does this on the first create_attribute() call. A
+			// collection built in PHP can be printed before that. It escapes
+			// its own values.
+			$twig->getRuntime( EscaperRuntime::class )->addSafeClass( AttributeCollection::class, [ 'html' ] );
+		}
 		$typography_settings = get_template_directory() . '/static/' . $this->typography_config;
-		$twig->addExtension( new TypographyExtension( $typography_settings, $this->typography_locale_resolver() ) );
+		$twig->addExtension( new TypographyExtension( $typography_settings, $this->typography_locale_resolver(), escape_input: $this->twig_autoescape ) );
 		$twig->addExtension( new StringExtension() );
 		$cloner = new VarCloner();
 		$twig->addExtension( new DumpExtension( $cloner ) );
@@ -2871,6 +2961,31 @@ class StarterBase extends Site {
 		}
 
 		$options['cache'] = $cache_dir;
+
+		return $options;
+	}
+
+	/**
+	 * Turn on Twig's HTML autoescape.
+	 *
+	 * Hooked to `timber/twig/environment/options` while `$twig_autoescape` is
+	 * on. A strategy the project set itself is kept.
+	 *
+	 * Compiled templates go to their own directory. A Twig release whose class
+	 * name does not include the autoescape strategy would otherwise load the
+	 * classes compiled before the flag was turned on, and print unescaped.
+	 *
+	 * @param array<string, mixed> $options Twig environment options.
+	 * @return array<string, mixed> Options with autoescape on.
+	 */
+	public function timber_twig_autoescape( array $options ): array {
+		if ( empty( $options['autoescape'] ) ) {
+			$options['autoescape'] = 'html';
+		}
+
+		if ( isset( $options['cache'] ) && is_string( $options['cache'] ) ) {
+			$options['cache'] .= '/autoescape';
+		}
 
 		return $options;
 	}
@@ -6056,7 +6171,7 @@ class StarterBase extends Site {
 		}
 
 		$user_meta = get_userdata( $user_id );
-		if ( array_intersect( [ 'editor', 'administrator' ], $user_meta->roles ) ) {
+		if ( $user_meta && array_intersect( [ 'editor', 'administrator' ], $user_meta->roles ) ) {
 			if ( 'manage_privacy_options' === $cap ) {
 				$manage_name = is_multisite() ? 'manage_network' : 'manage_options';
 				$caps = array_diff( $caps, [ $manage_name ] );

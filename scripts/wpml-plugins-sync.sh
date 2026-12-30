@@ -14,6 +14,17 @@ SOURCE="$(cd "$2" && pwd)"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="${TIMBERKIT_WPML_PLUGINS:-$HOME/.cache/timber-kit/wpml-plugins/$PROFILE}"
 
+# -ef compares the directories themselves, so a link or another letter case does not hide the repository.
+mkdir -p "$DEST"
+dir="$(cd "$DEST" && pwd -P)"
+while [ "$dir" != / ]; do
+	if [ "$dir" -ef "$ROOT" ]; then
+		echo "Nothing copied. $DEST is inside the repository, and the plugins must never be committed." >&2
+		exit 1
+	fi
+	dir="$(dirname "$dir")"
+done
+
 # The same check the test bootstrap runs, pointed at the site.
 php -r '
 	require $argv[1] . "/vendor/autoload.php";
@@ -24,7 +35,6 @@ php -r '
 	}
 ' "$ROOT" "$PROFILE" "$SOURCE"
 
-mkdir -p "$DEST"
 for plugin in advanced-custom-fields-pro sitepress-multilingual-cms wpml-string-translation acfml; do
 	# The excludes keep a licence key file out of the cache.
 	rsync -a --delete --exclude='*.key' --exclude='license-key*' --exclude='.license*' "$SOURCE/$plugin/" "$DEST/$plugin/"

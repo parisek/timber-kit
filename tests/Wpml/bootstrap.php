@@ -5,12 +5,16 @@
  *
  * No plugin copy or no database: nothing is loaded and every test is skipped
  * with the reason (see Tests\Integration\IntegrationTestCase). A copy at a
- * version other than plugins.lock pins stops the run.
+ * version other than plugins.lock pins stops the run. So does a silent database
+ * that the caller named or required with TIMBERKIT_REQUIRE_TEST_DB=1.
  */
 
 declare(strict_types=1);
 
 require_once dirname( __DIR__, 2 ) . '/vendor/autoload.php';
+
+// Read before the defaults below fill the host in.
+$timberkit_db_expected = '1' === getenv( 'TIMBERKIT_REQUIRE_TEST_DB' ) || '' !== (string) getenv( 'TIMBERKIT_TEST_DB_HOST' );
 
 // Defaults match scripts/test-db.sh. Child processes inherit them.
 foreach ( array(
@@ -50,7 +54,10 @@ $timberkit_reason = ( static function ( string $prefix ): ?string {
 	$tables = $link->query( sprintf( "SHOW TABLES LIKE '%s%%'", addcslashes( $prefix, '_%' ) ) )->fetch_all();
 	$link->query( 'SET foreign_key_checks = 0' );
 	foreach ( $tables as [ $table ] ) {
-		$link->query( "DROP TABLE `$table`" );
+		if ( ! $link->query( "DROP TABLE `$table`" ) ) {
+			fwrite( STDERR, "Cannot drop $table: {$link->error}" . PHP_EOL );
+			exit( 1 );
+		}
 	}
 	$link->close();
 
@@ -58,9 +65,16 @@ $timberkit_reason = ( static function ( string $prefix ): ?string {
 } )( $table_prefix );
 
 if ( null !== $timberkit_reason ) {
+	if ( $timberkit_db_expected ) {
+		fwrite( STDERR, $timberkit_reason . PHP_EOL );
+		exit( 1 );
+	}
 	define( 'TIMBERKIT_INTEGRATION_SKIP', $timberkit_reason );
 	return;
 }
+
+// wp-phpunit sets one WP_LANG_DIR for both profiles. A text domain per profile keeps their .mo files apart.
+$timberkit_domain = 'timber-kit-test-' . \Tests\Wpml\Support\PluginCopy::fromEnvironment()->profile();
 
 // The kit reads its theme's templates/ directory on acf/init and fails without it.
 foreach ( array( 'themes/default/templates', 'uploads', 'languages' ) as $timberkit_dir ) {
@@ -68,7 +82,7 @@ foreach ( array( 'themes/default/templates', 'uploads', 'languages' ) as $timber
 		mkdir( WP_CONTENT_DIR . '/' . $timberkit_dir, 0777, true );
 	}
 }
-file_put_contents( WP_CONTENT_DIR . '/themes/default/style.css', "/*\nTheme Name: Timber Kit test theme\nText Domain: timber-kit-test\n*/\n" );
+file_put_contents( WP_CONTENT_DIR . '/themes/default/style.css', "/*\nTheme Name: Timber Kit test theme\nText Domain: $timberkit_domain\n*/\n" );
 touch( WP_CONTENT_DIR . '/themes/default/index.php' );
 @unlink( WP_DEBUG_LOG );
 
@@ -86,7 +100,7 @@ foreach ( array(
 	}
 }
 
-unset( $timberkit_status, $timberkit_reason, $timberkit_dir, $timberkit_name, $timberkit_default, $timberkit_command, $timberkit_output, $timberkit_exit );
+unset( $timberkit_status, $timberkit_db_expected, $timberkit_domain, $timberkit_reason, $timberkit_dir, $timberkit_name, $timberkit_default, $timberkit_command, $timberkit_output, $timberkit_exit );
 
 // Both installers ran above.
 putenv( 'WP_TESTS_SKIP_INSTALL=1' );
