@@ -263,10 +263,8 @@ class CleanupCachedImagesTest extends StarterBaseTestCase {
 	}
 
 	public function test_with_the_flag_on_only_the_matching_source_directory_is_deleted(): void {
-		mkdir( $this->cache_dir . '/900x0-center/2022/03', 0777, true );
-		mkdir( $this->cache_dir . '/900x0-center/2022/10', 0777, true );
-		$this->created[] = $this->cache_dir . '/900x0-center/2022/03';
-		$this->created[] = $this->cache_dir . '/900x0-center/2022/10';
+		$this->makeDir( $this->cache_dir . '/900x0-center/2022/03' );
+		$this->makeDir( $this->cache_dir . '/900x0-center/2022/10' );
 		$this->seedFile( $this->cache_dir . '/900x0-center/2022/03/11.png.avif' );
 		$this->seedFile( $this->cache_dir . '/900x0-center/2022/10/11.png.avif' );
 
@@ -289,8 +287,7 @@ class CleanupCachedImagesTest extends StarterBaseTestCase {
 	 * derivative on disk untouched.
 	 */
 	public function test_with_the_flag_on_same_directory_different_extension_are_not_conflated(): void {
-		mkdir( $this->cache_dir . '/900x0-center/2026/08', 0777, true );
-		$this->created[] = $this->cache_dir . '/900x0-center/2026/08';
+		$this->makeDir( $this->cache_dir . '/900x0-center/2026/08' );
 		$this->seedFile( $this->cache_dir . '/900x0-center/2026/08/hero.jpg.avif' );
 		$this->seedFile( $this->cache_dir . '/900x0-center/2026/08/hero.png.avif' );
 
@@ -319,8 +316,7 @@ class CleanupCachedImagesTest extends StarterBaseTestCase {
 	 * which is why the two files below are the ones actually on disk.
 	 */
 	public function test_with_the_flag_on_a_glob_metacharacter_in_the_name_is_matched_literally(): void {
-		mkdir( $this->cache_dir . '/900x0-center/2022/03', 0777, true );
-		$this->created[] = $this->cache_dir . '/900x0-center/2022/03';
+		$this->makeDir( $this->cache_dir . '/900x0-center/2022/03' );
 		$this->seedFile( $this->cache_dir . '/900x0-center/2022/03/img[0-9].png.avif' );
 		$this->seedFile( $this->cache_dir . '/900x0-center/2022/03/img5.png.avif' );
 
@@ -401,8 +397,7 @@ class CleanupCachedImagesTest extends StarterBaseTestCase {
 	 * remainder after the name must be a bare extension, carrying no dot.
 	 */
 	public function test_with_the_flag_on_a_name_that_prefixes_another_does_not_delete_it(): void {
-		mkdir( $this->cache_dir . '/900x0-center/2026/08', 0777, true );
-		$this->created[] = $this->cache_dir . '/900x0-center/2026/08';
+		$this->makeDir( $this->cache_dir . '/900x0-center/2026/08' );
 		$this->seedFile( $this->cache_dir . '/900x0-center/2026/08/hero.png.avif' );
 		$this->seedFile( $this->cache_dir . '/900x0-center/2026/08/hero.png.old.avif' );
 

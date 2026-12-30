@@ -165,6 +165,25 @@ class Resizer {
 	private bool $source_path_in_cache_key;
 
 	/**
+	 * Factors of the tuple size for the additional files in `srcset`.
+	 *
+	 * Empty (the default) writes one file per variant and adds no key.
+	 *
+	 * @var array<int, float>
+	 */
+	private array $srcset_factors;
+
+	/**
+	 * Whether a variant stops at the size of its source instead of enlarging it.
+	 *
+	 * Off by default: with it on, an image that takes its size from the file is
+	 * drawn smaller, so a project must check its layout.
+	 *
+	 * @var bool
+	 */
+	private bool $skip_upscale;
+
+	/**
 	 * Memoized allow-list of decodable input MIME types, per instance.
 	 *
 	 * Per instance, not per request: the theme builds one Resizer per `|resizer`
@@ -207,6 +226,10 @@ class Resizer {
 	 *   - `timber_kit_resizer_cache_version` — append `?v=<version>` to derivative URLs (default: empty, no suffix)
 	 *   - `timber_kit_resizer_source_path_in_cache_key` — put the source's upload
 	 *     directory in its cache key (default: false)
+	 *   - `timber_kit_resizer_srcset` — factors of the tuple size for the additional
+	 *     files in `srcset` (default: empty, one file per variant)
+	 *   - `timber_kit_resizer_skip_upscale` — do not enlarge a source smaller than
+	 *     the variant (default: false)
 	 */
 	public function __construct() {
 		// Trimmed and lowercased, because every format comparison and the
@@ -219,6 +242,33 @@ class Resizer {
 		$this->quality_in_cache_key = (bool) apply_filters( 'timber_kit_resizer_quality_in_cache_key', false );
 		$this->cache_version = trim( (string) apply_filters( 'timber_kit_resizer_cache_version', '' ) );
 		$this->source_path_in_cache_key = (bool) apply_filters( 'timber_kit_resizer_source_path_in_cache_key', false );
+		$this->srcset_factors = self::srcsetFactors();
+		$this->skip_upscale = (bool) apply_filters( 'timber_kit_resizer_skip_upscale', false );
+	}
+
+	/**
+	 * The usable factors of the `timber_kit_resizer_srcset` filter.
+	 *
+	 * Factor 1 is dropped: the tuple's own file is always in the list. An
+	 * unusable value is dropped too, so a typo costs one size and not the page. The
+	 * block cache key uses the same list, so it changes when the files change.
+	 *
+	 * @internal
+	 *
+	 * @return array<int, float> Unique finite factors above 0, ascending.
+	 */
+	public static function srcsetFactors(): array {
+		$factors = apply_filters( 'timber_kit_resizer_srcset', [] );
+		$usable = [];
+		foreach ( is_array( $factors ) ? $factors : [] as $factor ) {
+			$factor = is_numeric( $factor ) ? (float) $factor : 0.0;
+			if ( is_finite( $factor ) && $factor > 0 && 1.0 !== $factor && ! in_array( $factor, $usable, true ) ) {
+				$usable[] = $factor;
+			}
+		}
+		sort( $usable );
+
+		return $usable;
 	}
 
 	/**
@@ -716,7 +766,7 @@ class Resizer {
 
 	/**
 	 * @param array<string, mixed> $variant Associative variant specification.
-	 * @return array{width: int, height: int, media: int, image_style: string, quality: int, format: string}
+	 * @return array{width: int, height: int, media: int, image_style: string, quality: int, format: string, srcset?: false, skip_upscale?: false}
 	 */
 	private function normalizeAssociativeVariant( array $variant ): array {
 		// `crop` is accepted alongside `image_style` because that is the word
@@ -725,7 +775,16 @@ class Resizer {
 		$style  = $variant['image_style'] ?? $variant['crop'] ?? null;
 		$format = $this->normalizeFormat( $variant['format'] ?? null );
 
-		return [
+		// Carried only when a caller opts out, so other variants keep their shape.
+		$opt_out = [];
+		if ( false === ( $variant['srcset'] ?? null ) ) {
+			$opt_out['srcset'] = false;
+		}
+		if ( false === ( $variant['skip_upscale'] ?? null ) ) {
+			$opt_out['skip_upscale'] = false;
+		}
+
+		return $opt_out + [
 			'width' => ( ! empty( $variant['width'] ) ) ? intval( $variant['width'] ) : 0,
 			'height' => ( ! empty( $variant['height'] ) ) ? intval( $variant['height'] ) : 0,
 			'media' => ( ! empty( $variant['media'] ) ) ? intval( $variant['media'] ) : 0,
@@ -875,6 +934,154 @@ class Resizer {
 		}
 
 		return [ max( 1, (int) round( $target * $width / $height ) ), $target ];
+	}
+
+	/**
+	 * Whether the encoder cuts this variant to exactly its width and height.
+	 *
+	 * @param array<string, mixed> $variant Normalized variant.
+	 */
+	private static function isExactCrop( array $variant ): bool {
+		return $variant['width'] > 0 && $variant['height'] > 0
+			&& in_array( $variant['image_style'], [ 'crop', 'center', 'top', 'bottom', 'left', 'right' ], true );
+	}
+
+	/**
+	 * The largest factor of a variant's size that does not enlarge the source.
+	 *
+	 * Without a crop the height step runs last and decides the size, so a width
+	 * beside it is no limit.
+	 *
+	 * @param array<string, mixed> $variant       Normalized variant.
+	 * @param int                  $source_width  Source width, above 0.
+	 * @param int                  $source_height Source height, above 0.
+	 * @return float `INF` for a variant with no size.
+	 */
+	private static function sourceLimit( array $variant, int $source_width, int $source_height ): float {
+		$by_width  = $variant['width'] > 0 ? $source_width / $variant['width'] : INF;
+		$by_height = $variant['height'] > 0 ? $source_height / $variant['height'] : INF;
+
+		return $variant['height'] > 0 && ! self::isExactCrop( $variant ) ? $by_height : min( $by_width, $by_height );
+	}
+
+	/**
+	 * A variant with its size multiplied. An axis of 0 stays free.
+	 *
+	 * @param array<string, mixed> $variant Normalized variant.
+	 * @param float                $factor  Factor above 0.
+	 * @return array<string, mixed> The variant, with the `cache_key` of the old size.
+	 */
+	private static function scaleVariant( array $variant, float $factor ): array {
+		foreach ( [ 'width', 'height' ] as $axis ) {
+			if ( $variant[ $axis ] > 0 ) {
+				$variant[ $axis ] = max( 1, (int) round( $variant[ $axis ] * $factor ) );
+			}
+		}
+
+		return $variant;
+	}
+
+	/**
+	 * Stop a variant at the largest box of its aspect ratio inside the source.
+	 *
+	 * A variant that fits keeps its size and so its path. An unknown source size
+	 * changes nothing. `smart-crop` with both axes stays, because it never scales.
+	 *
+	 * @param array<string, mixed> $variant       Normalized variant.
+	 * @param int                  $source_width  Source width, 0 when unknown.
+	 * @param int                  $source_height Source height, 0 when unknown.
+	 * @return array<string, mixed>
+	 */
+	private function fitVariantInSource( array $variant, int $source_width, int $source_height ): array {
+		if ( ! $this->skip_upscale || $source_width <= 0 || $source_height <= 0
+			|| false === ( $variant['skip_upscale'] ?? null ) ) {
+			return $variant;
+		}
+		if ( 'smart-crop' === $variant['image_style'] && $variant['width'] > 0 && $variant['height'] > 0 ) {
+			return $variant;
+		}
+
+		$limit = self::sourceLimit( $variant, $source_width, $source_height );
+		if ( $limit >= 1 ) {
+			return $variant;
+		}
+
+		$variant = self::scaleVariant( $variant, $limit );
+		$variant['cache_key'] = $this->variantDirname( $variant );
+
+		return $variant;
+	}
+
+	/**
+	 * The same cut at the other sizes of the `srcset` list.
+	 *
+	 * A size never exceeds the source: a factor above it stops at the largest
+	 * box of the tuple's aspect ratio. An unknown source size gives no
+	 * list: a file could be an upscale, and a template needs the size of the
+	 * fallback for `sizes="auto"`. `smart-crop` gets no list, because it cuts a
+	 * region without scaling, so each size shows a different picture.
+	 *
+	 * @param array<string, mixed> $variant       Normalized variant.
+	 * @param int                  $source_width  Source width, 0 when unknown.
+	 * @param int                  $source_height Source height, 0 when unknown.
+	 * @param string               $segment       Source directory for the cache key, or ''.
+	 * @return array<int, array<string, mixed>> Normalized variants without the tuple's own.
+	 */
+	private function srcsetVariants( array $variant, int $source_width, int $source_height, string $segment ): array {
+		if ( $source_width <= 0 || $source_height <= 0 ) {
+			return [];
+		}
+		if ( [] === $this->srcset_factors || 'smart-crop' === $variant['image_style'] || false === ( $variant['srcset'] ?? null ) ) {
+			return [];
+		}
+
+		$limit = self::sourceLimit( $variant, $source_width, $source_height );
+
+		$variants = [];
+		$widths = [ self::producedDimensions( $variant, $source_width, $source_height )[0] ];
+		foreach ( $this->srcset_factors as $factor ) {
+			$factor = min( $factor, $limit );
+			$size = self::scaleVariant( $variant, $factor );
+
+			$produced = self::producedDimensions( $size, $source_width, $source_height )[0];
+			// A width of 0 is unknown, and a `w` descriptor needs a known one.
+			if ( $produced <= 0 || in_array( $produced, $widths, true ) ) {
+				continue;
+			}
+
+			$widths[] = $produced;
+			$size['cache_key'] = $this->variantDirname( $size ) . ( '' !== $segment ? '/' . $segment : '' );
+			$variants[] = $size;
+		}
+
+		return $variants;
+	}
+
+	/**
+	 * Add the `srcset` list to a variant entry.
+	 *
+	 * The list holds the entry's own file too, so a template prints it as it is.
+	 * An entry with no additional file stays unchanged.
+	 *
+	 * @internal
+	 *
+	 * @param array<string, mixed>             $entry Entry of the tuple's own file.
+	 * @param array<int, array<string, mixed>> $files Entries of the additional files.
+	 * @return array<string, mixed>
+	 */
+	public static function withSrcset( array $entry, array $files ): array {
+		if ( [] === $files ) {
+			return $entry;
+		}
+
+		$list = array_map(
+			static fn ( array $file ): array => [ 'src' => $file['src'], 'width' => $file['width'] ],
+			[ $entry, ...$files ]
+		);
+		usort( $list, static fn ( array $a, array $b ): int => $a['width'] <=> $b['width'] );
+		$entry['srcset'] = $list;
+
+		return $entry;
 	}
 
 	/**
@@ -1487,7 +1694,8 @@ class Resizer {
 	 *
 	 *   - positional — `[width, height, media_breakpoint, image_style, quality]`
 	 *   - associative — `['width' => …, 'height' => …, 'media' => …,
-	 *     'image_style' | 'crop' => …, 'quality' => …, 'format' => …]`
+	 *     'image_style' | 'crop' => …, 'quality' => …, 'format' => …,
+	 *     'srcset' => false, 'skip_upscale' => false]`
 	 *
 	 * Missing values fall back to 0 / `'center'` / the configured default
 	 * quality / the request-wide output format.
@@ -1502,8 +1710,11 @@ class Resizer {
 	 *
 	 * Returns an array where each entry has the keys `src`, `type`, `width`,
 	 * `height`, `media`, `alt`, `caption`, and `description`. The last entry
-	 * is always the unmodified original image as a fallback. Returns an empty
-	 * array when `$variants` is empty or `$image` has no usable `src`.
+	 * is always the unmodified original image as a fallback. With
+	 * `timber_kit_resizer_srcset` set, a variant entry can also have `srcset`: a
+	 * list of `src` and `width` for the same cut at several sizes, ascending.
+	 * `'srcset' => false` on a variant opts out, and `'skip_upscale' => false`
+	 * opts out of `timber_kit_resizer_skip_upscale`. Returns an empty array when `$variants` is empty or `$image` has no usable `src`.
 	 *
 	 * @param array|mixed $image    Timber/WordPress image data. When an indexed
 	 *                              array is passed (multiple sizes), the last
@@ -1542,7 +1753,10 @@ class Resizer {
 		}
 
 		// Normalize and sort variants
-		$normalized_variants = $this->normalizeVariants( $variants );
+		$normalized_variants = array_map(
+			fn ( array $variant ): array => $this->fitVariantInSource( $variant, (int) $default_image['width'], (int) $default_image['height'] ),
+			$this->normalizeVariants( $variants )
+		);
 
 		$upload_dir = wp_upload_dir();
 		$basedir = $upload_dir['basedir'];
@@ -1582,12 +1796,20 @@ class Resizer {
 		// Before the file_exists() branch on purpose: a missing source is served
 		// by the missing-source filter (DevMediaProxy), which addresses this same
 		// cache path on another host and therefore needs the same key.
+		$segment = '';
 		if ( $this->source_path_in_cache_key ) {
 			$segment = $this->sourcePathSegment( $default_image['src'], $baseurl );
 			if ( $segment !== '' ) {
 				foreach ( $normalized_variants as $i => $variant ) {
 					$normalized_variants[ $i ]['cache_key'] = $variant['cache_key'] . '/' . $segment;
 				}
+			}
+		}
+
+		foreach ( $normalized_variants as $i => $variant ) {
+			$sizes = $this->srcsetVariants( $variant, (int) $default_image['width'], (int) $default_image['height'], $segment );
+			if ( [] !== $sizes ) {
+				$normalized_variants[ $i ]['srcset_variants'] = $sizes;
 			}
 		}
 
@@ -1634,7 +1856,14 @@ class Resizer {
 		foreach ( $normalized_variants as $variant ) {
 			$processed = $this->processVariant( $variant, $source_path, $filename, $default_image );
 			if ( $processed !== null ) {
-				$images[] = $processed;
+				$files = [];
+				foreach ( $variant['srcset_variants'] ?? [] as $size ) {
+					$file = $this->processVariant( $size, $source_path, $filename, $default_image );
+					if ( $file !== null ) {
+						$files[] = $file;
+					}
+				}
+				$images[] = self::withSrcset( $processed, $files );
 			}
 		}
 

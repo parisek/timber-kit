@@ -6,6 +6,73 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.76.0] - 2026-12-29
+
+### Added
+
+- `wp timber-kit acfml-sync-preferences --prune` reports the WPML dictionary entries of repeater and flexible content rows
+  that no post holds any more, and removes them with `--apply`. Plain field names, keys from a `wpml-config.xml` and keys
+  that are not ACF's always stay. Entries set to Translate or Copy once go only with `--include-translatable`, because
+  their removal can mark translations as needing update on WPML 4 (#106).
+- `wp timber-kit wpml-sync-copy-fields` finds translations whose WPML Copy fields no longer match the original, for
+  example after an importer wrote the original without saving the post. It reports by default and copies the original
+  values with `--apply`, which needs `--post`, `--post_type` or `--all`. `--apply` deletes a value that only the translation has, as WPML does on a post save (#102).
+- Site Health check `wpml_copy_field_drift` (with `$site_health`, only where WPML runs) reports the same differences on the
+  500 last modified originals (#102).
+- `StarterBase::$resizer_srcset` (default empty) and the filter `timber_kit_resizer_srcset` write several files per
+  resizer variant. The value is a list of factors of the tuple size, for example `array( 0.5, 2 )`. An entry
+  with more than one size gains `srcset`, a list of `src` and `width` that a template prints with `w` descriptors. No
+  additional file is larger than its source.
+  With the setting empty the output does not change (#301).
+- `StarterBase::$resizer_skip_upscale` (default `false`) and the filter `timber_kit_resizer_skip_upscale` keep an upload
+  that is smaller than the resizer variant at its own size, cut to the variant's aspect ratio. An image that takes its
+  size from the file is then drawn smaller, so check the layout before you turn it on (#303).
+
+### Fixed
+
+- `wp timber-kit acfml-sync-preferences` no longer writes when it gets `--no-apply`, or `--dry-run` together with
+  `--apply`.
+
+## [1.75.0] - 2026-12-26
+
+### Added
+
+- `StarterBase::$twig_autoescape` (default `false`) escapes every value a Twig template prints, like the styleguide's
+  `bootstrap.autoescape: true`. Timber builds Twig with escaping off, so `href="{{ item.url }}"` prints a quote
+  that closes the attribute. With the flag on, templates mark intended HTML with `|raw`. `|typography`
+  escapes its input too: rich text is `{{ text|raw|typography }}`. Before you turn it on, follow the checklist in the
+  README ("Twig autoescape"). With the flag off nothing changes (#269).
+- With the flag on, titles from `formatLink()`, `formatMenu()`, `formatTerms()` and the breadcrumb that hold an entity or
+  a tag are `Twig\Markup` objects instead of strings, so `Q&amp;A` does not print as `Q&amp;amp;A`. Only `<strong>`, `<b>`,
+  `<i>`, `<em>` and `<br>` stay in them. Cast to `(string)` in PHP code that needs a string. `MenuData::$title` is
+  `string|Twig\Markup` (#269).
+- `Helpers::formatTitle()` prepares a title that WordPress already encoded, such as `get_the_title()`, for a template
+  that escapes (#269).
+- `Helpers::formatLanguageSwitcher( true )` returns plain values instead of HTML-escaped ones, for templates that escape on
+  print. The default stays escaped (#269).
+
+## [1.74.0] - 2026-12-25
+
+### Added
+
+- `wp-config/breeze-ad-parameters.php` keeps ad landing URLs in the Breeze page cache. It adds 19 HubSpot parameters,
+  `utm_id`, `li_fat_id` and `srsltid` to the list Breeze ignores. Opt-in: load it from `wp-config.php`, because Breeze
+  reads the list before the theme. The `timber_kit_breeze_ad_parameters` filter adds or excludes names on a single-site
+  install. With `$site_health` on, Breeze active and `WP_CACHE` on, the Site Health check `breeze_ad_parameters` reports
+  a missing line (#254).
+
+### Fixed
+
+- `StarterBase::editor_privacy_page_cap()` no longer ends in a fatal `TypeError` when WordPress checks a capability for a
+  user that does not exist, for example the deleted author of a page. The capabilities come back unchanged (#239).
+- Breeze warmup: a page from `$breeze_warmup_urls` that the sitemap does not carry now gets its post type, so a `types`
+  weight from `timberkit_warmup_priority_weights` applies to it. Before, it scored nothing for its type and fell behind
+  sitemap pages of the same type. The order changes only on a site that sets a `types` weight. The new
+  `CuratedUrls::entries()` returns the post type with each entry (#148).
+- Tests: `composer test` could delete files in the filesystem root. Without Imagick or GD, four image tests skipped before
+  they named their temp directory, and their cleanup then ran on `/*`. Run as root, it removed
+  `/lib64`. The migration test that needs an unwritable directory now skips as root, where it always failed.
+
 ## [1.73.3] - 2026-12-11
 
 ### Fixed

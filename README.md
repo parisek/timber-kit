@@ -67,7 +67,8 @@ Static methods for formatting ACF data into clean arrays for Twig templates:
 - `remapWpmlReference( $value, array $field, string $target_lang )` — remaps an ACF reference field's id(s) to a target WPML language via `wpml_object_id`, with the element type resolved per ACF field type (`image`/`file`/`gallery` → attachment, `post_object`/`relationship`/`page_link` → post, `taxonomy` → term; non-reference and non-numeric values pass through). Shared formatting-layer primitive that `WpmlBlockOverride` delegates to, reusable by any field formatter
 - `formatMenu( $menu_or_name )` — navigation menus. Returns a `MenuData` object exposing the menu's own metadata (`title`, `name`, `slug`, `description`, `id`) alongside `items`, **plus any ACF fields attached to the `nav_menu` term** — so a project can give a menu an icon, a colour or a visibility flag without a kit release. The object iterates, counts, indexes and JSON-encodes exactly as the plain item list it replaced, so existing `{% for item in menu %}` call sites need no change. An empty or missing menu returns a plain `[]`, keeping `{% if menu %}` guards falsy. Note: `id`, `title`, `name`, `slug`, `description` and `items` are reserved metadata keys — an ACF field on the `nav_menu` term with one of those names is silently dropped in favour of the built-in value
 - `formatTerms()` — taxonomy terms
-- `formatLanguageSwitcher()` — WPML language switcher
+- `formatTitle( string $title )` — a title that WordPress already encoded (`get_the_title()`, a term name), for a template with `$twig_autoescape` on. Without it `Q&amp;A` prints as `Q&amp;amp;A`. Returns `Twig\Markup` when the title holds an entity or a tag, with only `<strong>`, `<b>`, `<i>`, `<em>` and `<br>` kept; otherwise the string unchanged. `formatLink()`, `formatMenu()`, `formatTerms()` and the breadcrumb use it
+- `formatLanguageSwitcher()` — WPML language switcher. Values are HTML-escaped; `formatLanguageSwitcher( true )` returns plain ones, for a Twig template with `$twig_autoescape` on
 - `resizeImage()` — responsive image variants
 - `pagination()` — pagination formatting
 - `readTime()` — estimated reading time in minutes (Unicode-aware word counting, image budget, WPML-aware per-language WPM)
@@ -383,7 +384,9 @@ there is no observable effect), or `both`. Seed set (security): XML-RPC
 disabled, WP version hidden, author sitemap disabled, file editing disabled,
 REST users endpoint restricted (anonymous loopback probe). With Breeze active,
 security headers single on a cache hit (see
-[§ Security headers on a cache hit](#security-headers-on-a-cache-hit)).
+[§ Security headers on a cache hit](#security-headers-on-a-cache-hit)) and ad
+parameters ignored by the page cache (see
+[§ Ad parameters and the page cache](#ad-parameters-and-the-page-cache)).
 
 Customize in the project `Base` class — conscious exceptions stay visible in
 code review:
@@ -776,14 +779,16 @@ of every post would produce. Intended as a deploy step after
 wp timber-kit acfml-sync-preferences                          # dry-run report
 wp timber-kit acfml-sync-preferences --apply                  # write the entries
 wp timber-kit acfml-sync-preferences --apply --post_type=room_type
+wp timber-kit acfml-sync-preferences --prune                  # also report entries of rows that no longer exist
+wp timber-kit acfml-sync-preferences --prune --apply          # write the entries and remove those
 ```
 
 A value without its `_<key>` companion is invisible to this command; run
 `wp timber-kit acf-key-rows --apply` first (see § ACF key rows).
 
 Dry-run by default; idempotent (a second run writes nothing); patch-only merge
-(never rebuilds or prunes the dictionary, existing `_<key>` companion entries
-are never overwritten). Keys resolving to **different** preferences across
+(never rebuilds the dictionary, removes entries only with `--prune`, existing
+`_<key>` companion entries are never overwritten). Keys resolving to **different** preferences across
 posts are reported as conflicts and skipped — never guessed. Scope is postmeta
 of the current site; on multisite run per-site via `wp --url=…`.
 
@@ -801,6 +806,90 @@ and ACFML answers companions Copy once in localization mode. On WPML 4 nothing c
 Applying newly-translatable keys triggers WPML's ProcessNewTranslatableFields
 background task — affected translations get flagged as needing update, which
 is the point: translators see the previously invisible backlog.
+
+**Removing entries of deleted rows (`--prune`).** WPML registers the exact meta
+key, and ACF puts the row index into it (`rows_7_title`), so the dictionary keeps
+an entry for every repeater or flexible content row that ever existed. On one
+site 86 % of the Copy entries were such keys. The size matters where WPML walks
+the whole list, such as an import that syncs Copy fields. `--prune` removes an
+entry, together with its `_<key>` companion entry, only when all of this holds:
+
+- the key has a row index, and a number inside a declared field name
+  (`step_1_title`) does not count as one;
+- no postmeta row on the site holds the key or its companion, on any post,
+  revisions included. `--post_type` does not narrow this check;
+- the key comes from ACF: a declared field has such rows, or the dictionary holds
+  the companion. The report counts the others as "not recognised as ACF";
+- no `wpml-config.xml` sets the key;
+- the entry is set to Copy or Don't translate. Entries set to Translate or Copy
+  once need `--include-translatable`: WPML 4 counts them into the hash that says
+  whether a translation is up to date, so after their removal the next save of
+  any original marks its translations as needing update. A site upgraded from
+  WPML 4 can still hold such hashes.
+
+Plain field names always stay, even for a field no post uses yet, because WPML
+neither translates nor copies a key without an entry. If a row comes back, saving
+the post in the editor or the next run of this command registers it again. Term
+meta entries are not covered. WPML 4 also registers the rows of terms and options
+pages in this dictionary, so such an entry can go and come back on the next save. In a deploy, run `--prune` without `--apply` to see
+the growth; remove the entries by hand when the number is worth it.
+
+### WPML Copy field sync
+
+WPML copies a field marked Copy to the translations when the original is saved.
+A writer that bypasses the save (an importer, a WP-CLI script, a migration in
+`wp timber-kit updates`) can leave the translations with the old value, and
+nothing reports it. `wp timber-kit acfml-sync-preferences` repairs what WPML
+knows about the fields; this command repairs the **values**.
+
+```bash
+wp timber-kit wpml-sync-copy-fields                        # report: original and translated value of each difference
+wp timber-kit wpml-sync-copy-fields --apply --all          # copy the original values
+wp timber-kit wpml-sync-copy-fields --post_type=flat
+wp timber-kit wpml-sync-copy-fields --apply --post=1651    # one original and its translations
+```
+
+- **What it compares:** the keys WPML marks Copy, on originals and their
+  translations. That includes repeater rows WPML 5 resolves at runtime, and
+  translations in an inactive language, because WPML writes to them too. Fields
+  marked Translate are never reported. Attachments are scanned only with
+  `--post_type=attachment`.
+- **What it accepts as equal:** the id of the translated object in a reference
+  field, a missing row against an empty one, and `5` against `"5"`.
+- **What it skips:** an ACF value whose original has no `_<name>` key row, or one
+  that names another or a deleted field. ACFML cannot tell the field type there and would
+  write a wrong id. WPML writes a field to all translations at once, so the field
+  is skipped in all of them. The command names these fields; run
+  `wp timber-kit acf-key-rows --apply` first, it adds the missing top-level rows. Fields that hold ids are also
+  skipped when nothing translates the ids: without ACFML, and for a clone inside a
+  repeater, group or flexible content when the cloned field's key has an
+  underscore after `field_` (`field_src_agent`), which ACFML does not find.
+- **What it leaves alone:** a field whose values changed between the report and the
+  write. The command ends with an error; run it again.
+- **`--apply` needs a scope:** `--post`, `--post_type` or `--all`.
+- **WPML writes a repaired field to all translations**, also to those that match.
+  For an image field it stores the original's id there. ACFML translates it when
+  ACF reads the field; code that reads the raw meta gets the original's id.
+- **`--apply` can delete.** A value that only the translation has is deleted, as
+  WPML does on a post save. The report counts these. Read it first.
+- **How it writes:** through WPML (`wpml_sync_custom_field`), one field at a
+  time, always from the original, so ACFML translates the ids. WPML and ACFML
+  callbacks run as on a save: a taxonomy field that saves terms also sets them, and
+  a bidirectional field also updates the linked post. The command then compares
+  again and ends with an error when a difference is left.
+- **What it does not find:** a reference that still holds the source language's
+  id. The rows are equal, and WPML 5 and 6 would not repair it. On WPML 4 a link
+  field with a value on both sides is not compared, because ACFML 2 rewrites the
+  URL while it copies.
+
+Clear the page cache after `--apply`. Scope is postmeta of the current site; on
+multisite run per-site via `wp --url=…`. In a deploy, run the report without
+`--apply` after `acfml-sync-preferences`.
+
+**Site Health** (with `$site_health`, only where WPML runs): the
+`wpml_copy_field_drift` check compares the 500 last modified originals and shows
+the first differences. A script that writes only meta does not change the
+modified date, so above 500 originals the check says that it saw only a part.
 
 ## Block data migrations
 
@@ -989,7 +1078,8 @@ of these went undocumented for several releases.
 | `wp timber-kit svg-dimensions` | Derives and stores intrinsic `width`/`height` for SVG attachments that have none. See § SVG dimensions. |
 | `wp timber-kit convert-utf8mb4` | Converts legacy `utf8` tables and columns to `utf8mb4`. |
 | `wp timber-kit acf-key-rows` | Finds ACF values without their `_<name>` key row, which `Helpers::formatFields()` cannot see. Dry-run by default, `--apply` to add the rows. See § ACF key rows. |
-| `wp timber-kit acfml-sync-preferences` | Reconciles WPML translation preferences for programmatically written ACF meta. See § ACFML preference sync. |
+| `wp timber-kit acfml-sync-preferences` | Reconciles WPML translation preferences for programmatically written ACF meta; `--prune` also removes entries of rows that no longer exist. Dry-run by default, `--apply` to write. See § ACFML preference sync. |
+| `wp timber-kit wpml-sync-copy-fields` | Finds translations whose Copy fields no longer match the original. Dry-run by default, `--apply` to copy the original values. See § WPML Copy field sync. |
 | `wp timber-kit wpml-cleanup-theme-domain` | Purges WPML String Translation rows and compiled files left behind for a text domain that is no longer registered with ST. See § WPML theme-domain cleanup. |
 | `wp timber-kit wpml-block-override-audit` | Lists the published pages `$wpml_block_override_skip_wp_editor` would change. Read-only. See § Auditing pages translated in the WordPress editor. |
 | `wp timber-kit outage-screen` | Installs the drop-ins that serve the theme's prerendered outage screen. See § Outage screen. |
@@ -997,7 +1087,7 @@ of these went undocumented for several releases.
 | `wp timber-kit clear-image-cache` | Deletes resizer derivatives so they regenerate: all, one `--format`, or selected images by attachment ID or file name. Dry-run by default, `--apply` to delete. See § Clearing the image cache. |
 | `wp timber-kit regenerate-image-cache` | Re-encodes resizer derivatives at their existing paths, so none of them is ever missing. Dry-run by default, `--apply` to write. See § Regenerating the image cache. |
 
-Write flags differ between commands: `acf-key-rows`, `migrate-image-cache`, `rescale-originals`, `clear-image-cache` and `regenerate-image-cache` write only with `--apply`; `wpml-block-override-audit` only reads; the others write by default and take `--dry-run`. Check `wp help timber-kit <command>`.
+Write flags differ between commands: `acf-key-rows`, `acfml-sync-preferences`, `wpml-sync-copy-fields`, `migrate-image-cache`, `rescale-originals`, `clear-image-cache` and `regenerate-image-cache` write only with `--apply`; `wpml-block-override-audit` only reads; the others write by default and take `--dry-run`. Check `wp help timber-kit <command>`.
 
 ---
 
@@ -1107,9 +1197,13 @@ Translation never reads the list from there, so on those versions the flag
 excluded nothing.
 
 ```bash
-wp timber-kit wpml-cleanup-theme-domain             # dry-run report
-wp timber-kit wpml-cleanup-theme-domain --apply     # delete the rows and compiled files
+wp timber-kit wpml-cleanup-theme-domain --dry-run   # report only, deletes nothing
+wp timber-kit wpml-cleanup-theme-domain             # report, ask, then delete the rows and compiled files
+wp timber-kit wpml-cleanup-theme-domain --yes       # delete without asking
 ```
+
+The command has no `--apply` flag. It cleans the active theme's text domain;
+`--domain=<domain>` names another one.
 
 ---
 
@@ -1302,6 +1396,11 @@ environment's own URL in this environment's own language. **An entry that
 resolves to nothing is dropped**, so a deleted page stops being warmed without
 anyone having to remember the list exists.
 
+An entry that names a post keeps its post type, so a `types` weight applies to
+it even when the sitemap does not list the page. `CuratedUrls::entries( $list )`
+returns the resolved list as `url => array( 'needs_probe' => bool, 'type' => string )`,
+with an empty type for anything that is not a post.
+
 `url_to_postid()` cannot see term archives, so those are kept as URLs and
 verified with one `HEAD` during the cron refresh — never on the purge path,
 which runs while an editor waits for a save. A probe that fails outright keeps
@@ -1414,6 +1513,66 @@ drives that queue through an Action Scheduler loopback; when the loopback
 can't reach the site, the queue simply stops advancing and nothing anywhere
 reports it. The check flags a queue that hasn't made progress in the last
 minute.
+
+### Ad parameters and the page cache
+
+Breeze serves an ad click from the page cache only when it knows every query
+parameter in the URL. It knows `utm_source` or `gclid`. It does not know the
+HubSpot parameters (`hsa_acc`, `_hsenc`, `hsCtaTracking` and others), `utm_id`,
+`li_fat_id` or `srsltid`, so such a URL renders in PHP on every click.
+
+The kit adds the names in `AdParameters::DEFAULT_NAMES`. Breeze compares whole
+names, so a new `hsa_` parameter has to be added by name. Breeze reads its list before plugins and the theme
+load, so `wp-config.php` has to load one file, above the line that loads
+`wp-settings.php`:
+
+```php
+if ( is_readable( __DIR__ . '/wp-content/themes/<theme>/vendor/parisek/timber-kit/wp-config/breeze-ad-parameters.php' ) ) {
+    require_once __DIR__ . '/wp-content/themes/<theme>/vendor/parisek/timber-kit/wp-config/breeze-ad-parameters.php';
+}
+```
+
+The list then follows the kit version. Without an active Breeze the line does
+nothing. If the site already has its own block with these names, replace it.
+
+**Change the list for one site** with a normal filter in the theme. It gets the
+whole list, Breeze's own names included:
+
+```php
+add_filter( 'timber_kit_breeze_ad_parameters', function ( array $names ): array {
+    $names[] = 'partner_id';                       // also ignore this one
+    return array_diff( $names, array( 'srsltid' ) ); // the template reads this one
+} );
+```
+
+Exclude a parameter when PHP has to read it: Breeze removes an ignored
+parameter from the request before WordPress runs. The theme loads too late for
+Breeze, so the kit stores the difference in
+`wp-content/timber-kit-breeze-ad-parameters.json`. A change applies from the
+second uncached request after a deploy. The file exists only while the filter
+changes something. The filter has no effect on multisite.
+
+The Site Health check `breeze_ad_parameters` (category `caching`, needs
+`$site_health`, registered only when Breeze is active) reports a missing line
+and prints the one for this site (also when another source adds the names,
+because a hook in the theme looks the same and comes too late), reports changes that could not be stored, and
+asks for Breeze 2.6.5 or later. Older versions drop the ignored parameters when
+WordPress redirects, for example to add a trailing slash.
+
+| Method | Use |
+| --- | --- |
+| `AdParameters::registerEarly()` | Hook the list before WordPress loads. Does nothing once WordPress has started. The `wp-config` file calls it. |
+| `AdParameters::isRegistered()` | Whether `wp-config.php` loaded that file. |
+| `AdParameters::extend( $names )` | The hook body: Breeze's list with the kit's names and the stored changes. |
+| `AdParameters::wanted()` | The full list after the project's filter. |
+| `AdParameters::isSynced()` | Whether the stored changes match the filter. |
+| `AdParameters::sync()` | Store the changes, on `wp_loaded`. |
+| `AdParameters::breezeDefaults()` | Breeze's own list as declared. |
+
+Two limits sit outside WordPress. A CDN that keys on the full query string
+stores a copy per ad URL, and a purge of the clean URL does not clear those
+copies. A CDN that caches redirects can hand out a stored redirect without the
+visitor's parameters, so use the final URL in campaigns.
 
 ### Security headers on a cache hit
 
@@ -1642,6 +1801,7 @@ For an admin label without a dedicated setup hook (e.g. an options-page `page_ti
 | `$preload_fonts` | array | `[]` | Font files to preload |
 | `$preload_headers` | bool | `true` | Also send the preload hints as a `Link:` response header, alongside the `<link rel=preload>` tags core renders from the same list. The header arrives before the body, so every browser acts on it earlier; it is also the whole of an origin's part in HTTP 103 Early Hints, which an edge synthesises from `Link:` headers it saw on a previous response — PHP cannot emit an informational response itself. Runtime override: `timber_kit_preload_headers`. Whatever a project adds to `wp_preload_resources` must be public and identical for every visitor: an edge stores these headers per URL and replays them to whoever asks next |
 | `$preconnect_origins` | array | `[]` | Absolute origins advertised with `rel=preconnect` in that header (e.g. a tag manager, a font host). Paths are stripped — a preconnect opens a connection, it fetches nothing. Runtime override: `timber_kit_preconnect_origins` |
+| `$twig_autoescape` | bool | `false` | Escape every value a Twig template prints; intended HTML needs `\|raw`. Opt-in, because it changes rendered output. Work through [the checklist](#twig-autoescape) first |
 | `$search_post_types` | array | `['post']` | Post types for search |
 | `$article_post_types` | array | `['post']` | Post types treated as articles |
 | `$block_category` | array | `['slug' => 'custom', 'title' => 'Custom']` | Custom block category |
@@ -1677,6 +1837,88 @@ For an admin label without a dedicated setup hook (e.g. an options-page `page_ti
 | `$disable_file_editing` | bool | `true` | Define `DISALLOW_FILE_EDIT` so the Theme Editor and Plugin Editor screens are removed from `wp-admin` |
 | `$remove_wp_generator` | bool | `true` | Strip the WordPress version from the `the_generator` filter (covers both `<meta name="generator">` and RSS/Atom feed generators) |
 | `$remove_wpml_generator` | bool | `true` | Remove WPML's `<meta name="generator" content="WPML ver:…">` from `wp_head`. It prints the exact plugin version on every front-end page. No-op without WPML |
+
+#### Twig autoescape
+
+Timber builds Twig with escaping off. `href="{{ item.url }}"` prints whatever
+the field holds, a quote that closes the attribute included. With the flag on,
+`{{ value }}` is escaped and a template marks intended HTML with `|raw`. The
+input of `|typography` is escaped too.
+
+```php
+class Base extends \Parisek\TimberKit\StarterBase {
+	protected bool $twig_autoescape = true;
+}
+```
+
+Set `bootstrap.autoescape: true` in `styleguide.yaml` at the same time, so both
+environments print the same HTML. `twig_options: {autoescape: html}` is not
+enough: it does not escape the input of `|typography`.
+
+The flag is off by default. The default changes in a major version at the
+earliest (#66).
+
+##### Before you turn it on
+
+Steps 1, 2, 3 and 6 print the same HTML with the flag off, so they can ship first.
+
+1. In the layout, print `{{ site.language_attributes|raw }}`. Without `|raw`
+   the `lang` attribute of `<html>` breaks.
+2. Add `|raw` where a value is meant to hold HTML and is printed plain: a
+   WYSIWYG field, `{{ post.content }}`, `{{ content.html }}` in the block
+   wrapper, a form, a `|wpautop` or `|nl2br` result. Where the value goes through
+   `|typography`, `|raw` comes first: `{{ content.text|raw|typography }}`.
+3. Change `_x()` and `__()` to `_xt()` and `__t()` where the string holds HTML
+   or an entity such as `&nbsp;` or `&copy;`.
+4. Check values WordPress has already encoded, which would be escaped twice.
+   The kit handles the titles it returns: `formatLink()`, `formatMenu()`,
+   `formatTerms()` and the breadcrumb. For a title you read yourself, such as
+   `get_the_title()` or `$post->title()`, which return `&#8211;` and `&amp;`, call
+   `Helpers::formatTitle( $title )`. Its result is HTML: for JSON shown through
+   Alpine's `x-text`, use the plain text below. `menu.name` stays as WordPress
+   stores it; print `menu.title`. For any other encoded value the fix depends
+   on where it is printed. An encoded value is not a safe one:
+   - As plain text, or in an attribute: strip the tags and decode in PHP
+     (`html_entity_decode( wp_strip_all_tags( $title ) )`) and print it without
+     `|raw`. Never use `|raw` or `|typography` in an attribute.
+   - As inline HTML between tags: `|raw` or `|raw|typography`, only after
+     `wp_kses()` with a short tag list.
+5. Call `Helpers::formatLanguageSwitcher( true )` for a switcher printed by
+   Twig, or an `&` in a language URL is escaped twice. Keep the call without
+   the argument for output printed by PHP.
+6. Add `|raw` where a component is stored first:
+   `{% set card = component_card({...}) %}{{ card|raw }}`. The result is a plain
+   string once it is in a variable. The same goes for `page_*()`, `_xt()`,
+   `__t()`, `_nt()` and `_nxt()`. A `{% set card %}…{% endset %}` block needs
+   nothing.
+7. Print JSON in a `<script>` with `|json_encode|raw`. In an attribute, leave
+   `|raw` out.
+8. Clear the page cache. It holds HTML rendered before the change. The kit's
+   block cache and menu cache use other keys with escaping on. Compiled templates need no clearing: they get their own directory,
+   `wp-content/cache/timber/autoescape`.
+
+A search that finds most candidates for step 2:
+
+```bash
+grep -rnE '\{\{-? *[a-z_.]+\.(content|text|html|description|perex|body) *-?\}\}' templates static/templates
+```
+
+##### What needs no change
+
+`component_*()`, `page_*()`, `_xt()`, `__t()`, `_nt()` and `_nxt()` printed
+directly, `create_attribute()` also through a variable, macros, `{% set %}` blocks and functions that echo, such
+as `gtm_container()` and `function('wp_head')`.
+
+##### What it does not cover
+
+- `_xt()`, `__t()`, `_nt()` and `_nxt()` print their text as HTML. Pass source
+  strings, not CMS values.
+- `|raw` does not clean a value. Use it only for HTML that WordPress or your code
+  has sanitised.
+- Escaping does not validate a URL. `javascript:` in a `href` stays. Use
+  `|esc_url` for a URL you do not trust.
+- A value inside `<script>` needs `|json_encode|raw` or `|e('js')`. HTML
+  escaping is the wrong kind there.
 
 #### Disabling search
 
@@ -1928,6 +2170,8 @@ Available hooks:
 - `timber_kit_resizer_quality_in_cache_key` — put a variant's quality in its cache key, default `false` (also settable as `StarterBase::$resizer_quality_in_cache_key`). Without it, re-cutting the same dimensions at a different quality serves the previously generated file. Quality 100 stays out of the path; every other quality, the default 80 included, gets a `-q<N>` suffix. Opt-in because switching it on relocates every variant whose quality is not 100: old cache files orphan and public URLs change.
 - `timber_kit_resizer_source_path_in_cache_key` — key the resizer cache on the source's whole identity, default `false` (also settable as `StarterBase::$resizer_source_path_in_cache_key`): its upload directory *and* its own filename, extension included. Without it, two uploads that share a directory-less, extension-less stem occupy one cache path and whichever renders first decides what the other one shows — that covers both `2022/03/11.png` vs. `2022/10/11.png` (directory) and `hero.jpg` vs. `hero.png` in one directory (extension). Opt-in because switching it on relocates **every** derivative — a source at the uploads root included, since the name carries the source's own extension — so old cache files orphan and public URLs change. The name is the stored one, used verbatim rather than re-sanitized (ADR 0008), so a derivative's URL percent-encodes each path segment. Note that on a case-insensitive filesystem `Ebook.svg.avif` and `ebook.svg.avif` remain one file, so a macOS dev box and a Linux server disagree about such a pair. **Set it the same on every host that shares a cache.** `TIMBERKIT_MEDIA_ORIGIN` (DevMediaProxy) has a local site request derivative paths from a production origin; with the flag on locally and off in production, or the reverse, every one of those paths is a 404 on the other host until both agree. Run `wp timber-kit migrate-image-cache` to move them instead of re-encoding them. The command reports with the flag off — reading the plan before deciding is the point — but refuses `--apply` until the flag is on, since nothing would read the layout it moves files into — a flat legacy derivative whose old name maps to more than one distinct source is reported as ambiguous and left in place, since recovering which source it came from is exactly what the flat layout destroyed.
 - `timber_kit_resizer_cache_version` — site-wide version appended to every derivative URL as `?v=<version>`, default empty (also settable as `StarterBase::$resizer_cache_version`). Set or bump it to make browsers, the proxy and a CDN fetch derivatives again, for example after they were regenerated at the same path. It changes URLs only: files on disk are not regenerated (delete them with `wp timber-kit clear-image-cache`), a CDN that ignores query strings does not see it, and the page cache must be purged so HTML carries the new URLs. The kit's own block cache includes the version in its key, so cached blocks miss on a bump. Empty leaves URLs byte-identical. DevMediaProxy appends the same version to remote variant URLs. `Resizer::appendCacheVersion( $url, $version )` exposes the same rule.
+- `timber_kit_resizer_srcset` — factors of the tuple size for additional files of each variant, default empty (also settable as `StarterBase::$resizer_srcset`). With `array( 0.5, 2 )` a variant entry gains `srcset`, a list of `src` and `width` for the same cut at half, full and double size, ascending. The key is absent when no additional size remains; `src`, `width` and `height` keep describing the tuple's own file. The template prints the list with `w` descriptors. An additional file is never larger than its source: a factor above it stops at the largest box of the same aspect ratio. An upload of unknown size, a `smart-crop` variant and `SocialImage` get no list, and a named variant opts out with `'srcset' => false`. The first render after a change encodes the additional files, and the cache grows with them. DevMediaProxy lists only files that its probe finds, and probes the tuples of one image before its additional files. Each file counts against the probe limit of the request, so raise that limit on a page with many pictures. Set the same factors on both hosts. Empty leaves the output unchanged.
+- `timber_kit_resizer_skip_upscale` — do not enlarge an upload smaller than the variant, default `false` (also settable as `StarterBase::$resizer_skip_upscale`). A 900x600 upload at `[1200, 800, '', 'center']` then gives a 900x600 file, and at `[1000, 1000]` a 600x600 one: the largest box of the variant's aspect ratio inside the upload. The `timber_kit_resizer_srcset` factors then apply to that smaller size. `width` and `height` describe that file. A variant that fits keeps its path; the others get a new one, and their old files stay in the cache until you clear it. **Check the layout first**: an image that takes its size from the file, for example `max-w-full h-auto` without `w-full`, is drawn smaller. An unknown source size changes nothing, `smart-crop` never scales, `SocialImage` keeps its exact size, and a named variant opts out with `'skip_upscale' => false`. Set it the same on every host that shares a cache through DevMediaProxy.
 - `timber_kit_resizer_aspect_tolerance` — tolerance band around 1:1 used by `Resizer::classifyAspect()` to decide whether a source qualifies as `square`, default `0.1`. Returning a smaller value (e.g. `0.05`) tightens the square band; returning a larger value (e.g. `0.2`) loosens it.
 
 ### Google Tag Manager

@@ -152,6 +152,9 @@ class MigrateImageCacheCommandInvokeTest extends TestCase {
 	}
 
 	public function test_error_is_called_instead_of_success_when_something_failed(): void {
+		if ( function_exists( 'posix_getuid' ) && 0 === posix_getuid() ) {
+			$this->markTestSkipped( 'Root writes to a 0555 directory, so the case cannot be shown.' );
+		}
 		$this->seedFile( $this->cache_dir . '/900x0-center/hero.avif' );
 		// The target directory exists but is not writable -- link() must
 		// fail on the syscall itself (not the pre-existence check plan()
