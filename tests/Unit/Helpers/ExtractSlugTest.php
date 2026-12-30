@@ -6,6 +6,7 @@ namespace Tests\Unit\Helpers;
 
 use Brain\Monkey\Functions;
 use Parisek\TimberKit\Helpers;
+use Tests\Support\Wpml\FakeWpml;
 use Tests\Unit\HelpersTestCase;
 
 class ExtractSlugTest extends HelpersTestCase {
@@ -52,12 +53,7 @@ class ExtractSlugTest extends HelpersTestCase {
 	public function test_wpml_language_prefix_removed(): void {
 		Functions\when( 'is_plugin_active' )->justReturn( true );
 		Functions\when( 'function_exists' )->justReturn( true );
-		Functions\when( 'apply_filters' )->alias( function ( $filter, ...$args ) {
-			if ( $filter === 'wpml_active_languages' ) {
-				return [ 'cs' => [], 'en' => [], 'de' => [] ];
-			}
-			return $args[0] ?? null;
-		} );
+		FakeWpml::install( 'en', [ 'cs', 'en', 'de' ] );
 
 		$result = Helpers::extract_slug_from_url( 'https://example.com/cs/o-nas/tym' );
 		$this->assertSame( '/o-nas/tym', $result );
@@ -66,12 +62,7 @@ class ExtractSlugTest extends HelpersTestCase {
 	public function test_wpml_language_only_path(): void {
 		Functions\when( 'is_plugin_active' )->justReturn( true );
 		Functions\when( 'function_exists' )->justReturn( true );
-		Functions\when( 'apply_filters' )->alias( function ( $filter, ...$args ) {
-			if ( $filter === 'wpml_active_languages' ) {
-				return [ 'cs' => [], 'en' => [] ];
-			}
-			return $args[0] ?? null;
-		} );
+		FakeWpml::install( 'en', [ 'cs', 'en' ] );
 
 		$result = Helpers::extract_slug_from_url( 'https://example.com/cs' );
 		$this->assertSame( '', $result );
@@ -80,12 +71,7 @@ class ExtractSlugTest extends HelpersTestCase {
 	public function test_wpml_non_matching_prefix_kept(): void {
 		Functions\when( 'is_plugin_active' )->justReturn( true );
 		Functions\when( 'function_exists' )->justReturn( true );
-		Functions\when( 'apply_filters' )->alias( function ( $filter, ...$args ) {
-			if ( $filter === 'wpml_active_languages' ) {
-				return [ 'cs' => [], 'en' => [] ];
-			}
-			return $args[0] ?? null;
-		} );
+		FakeWpml::install( 'en', [ 'cs', 'en' ] );
 
 		$result = Helpers::extract_slug_from_url( 'https://example.com/about/team' );
 		$this->assertSame( '/about/team', $result );

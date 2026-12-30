@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Parisek\TimberKit\Breeze\SignalCollector;
+use Tests\Support\Wpml\FakeWpml;
 
 /**
  * Covers the WordPress-facing signal collection.
@@ -91,18 +92,7 @@ class SignalCollectorTest extends TestCase {
 	}
 
 	public function test_front_pages_covers_every_active_language(): void {
-		Functions\when( 'apply_filters' )->alias(
-			static function ( string $hook, $value ) {
-				if ( 'wpml_active_languages' === $hook ) {
-					return array(
-						'cs' => array( 'language_code' => 'cs', 'url' => 'https://example.test/' ),
-						'sk' => array( 'language_code' => 'sk', 'url' => 'https://example.test/sk/' ),
-					);
-				}
-
-				return $value;
-			}
-		);
+		FakeWpml::install( 'cs', array( 'cs', 'sk' ) );
 
 		$pages = SignalCollector::frontPages();
 
@@ -118,7 +108,8 @@ class SignalCollectorTest extends TestCase {
 	public function test_front_pages_drops_foreign_hosts(): void {
 		// WPML domain-per-language mode. Breeze would reject these in
 		// preload_url() anyway, so dropping them here is the honest result,
-		// not an error worth logging.
+		// not an error worth logging. Local mock: the shared fake negotiates
+		// by directory.
 		Functions\when( 'apply_filters' )->alias(
 			static function ( string $hook, $value ) {
 				if ( 'wpml_active_languages' === $hook ) {
@@ -139,7 +130,8 @@ class SignalCollectorTest extends TestCase {
 		// Distinct from "no WPML at all": WPML answered with a non-empty
 		// array, but domain-per-language mode put every entry on a foreign
 		// host. The result must still be the single-home fallback, not an
-		// empty map — an empty preload list would warm nothing at all.
+		// empty map — an empty preload list would warm nothing at all. Local
+		// mock: the shared fake negotiates by directory.
 		Functions\when( 'apply_filters' )->alias(
 			static function ( string $hook, $value ) {
 				if ( 'wpml_active_languages' === $hook ) {
@@ -168,6 +160,7 @@ class SignalCollectorTest extends TestCase {
 	}
 
 	public function test_active_languages_lists_codes_and_seeds_default_from_first(): void {
+		// Local mock: WPML lists languages and has no default only when it is broken.
 		Functions\when( 'apply_filters' )->alias(
 			static function ( string $hook, $value ) {
 				if ( 'wpml_active_languages' === $hook ) {
@@ -188,6 +181,7 @@ class SignalCollectorTest extends TestCase {
 	}
 
 	public function test_active_languages_prefers_wpml_default_language_filter(): void {
+		// Local mock: WPML answers in lower case. The upper case tests the kit's own clean-up.
 		Functions\when( 'apply_filters' )->alias(
 			static function ( string $hook, $value ) {
 				if ( 'wpml_active_languages' === $hook ) {
@@ -212,6 +206,7 @@ class SignalCollectorTest extends TestCase {
 	}
 
 	public function test_active_languages_ignores_unusable_default_language_filter_result(): void {
+		// Local mock: WPML has an empty default only when it is broken.
 		Functions\when( 'apply_filters' )->alias(
 			static function ( string $hook, $value ) {
 				if ( 'wpml_active_languages' === $hook ) {

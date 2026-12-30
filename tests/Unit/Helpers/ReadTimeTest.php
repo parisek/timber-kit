@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Helpers;
 
+use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use Parisek\TimberKit\Helpers;
+use Tests\Support\Wpml\FakeWpml;
 use Tests\Unit\HelpersTestCase;
 
 class ReadTimeTest extends HelpersTestCase {
@@ -13,9 +15,6 @@ class ReadTimeTest extends HelpersTestCase {
 	protected function setUp(): void {
 		parent::setUp();
 		Functions\when( 'get_locale' )->justReturn( 'en_US' );
-		Functions\when( 'apply_filters' )->alias( function ( $filter, $value ) {
-			return $value;
-		} );
 	}
 
 	public function test_empty_content_returns_minimum_one_minute(): void {
@@ -53,15 +52,8 @@ class ReadTimeTest extends HelpersTestCase {
 		// Brazilian Portuguese: getLanguage() returns 'pt-br' verbatim; WPM lookup must
 		// fall back to the 'pt' / Romance prefix in the default map. Default map only
 		// has 'en/fr/es/it' = 220 for Romance; 'pt' isn't listed, so override via filter.
-		Functions\when( 'apply_filters' )->alias( function ( $filter, $value, $post_id = null ) {
-			if ( $filter === 'wpml_post_language_details' && $post_id === 11 ) {
-				return [ 'language_code' => 'pt-br' ];
-			}
-			if ( $filter === 'timber_kit_read_time_wpm_per_language' ) {
-				return [ 'pt' => 200 ];
-			}
-			return $value;
-		} );
+		FakeWpml::install( 'en', [ 'en', 'pt-br' ] )->link( 'post_post', [ 'pt-br' => 11 ] );
+		Filters\expectApplied( 'timber_kit_read_time_wpm_per_language' )->andReturn( [ 'pt' => 200 ] );
 		Functions\when( 'get_post' )->alias( function ( $id ) {
 			return $id === 11 ? new \WP_Post( [ 'ID' => 11, 'post_content' => str_repeat( 'word ', 200 ) ] ) : null;
 		} );

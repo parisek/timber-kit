@@ -17,7 +17,7 @@ Go-style brevity. Bullets, not paragraphs. Add only what saves the next session 
 WordPress/Timber starter-kit library distributed via Composer (`parisek/timber-kit`).
 
 - `src/` — all production code (PSR-4 `Parisek\TimberKit\`)
-- `tests/` — PHPUnit + Brain\Monkey, no real WordPress boot (minimal `WP_Post` / `WP_Term` / `WP_Query` stubs in `tests/bootstrap.php`). Exception: `tests/Integration/` boots real WordPress (see Testing notes)
+- `tests/` — PHPUnit + Brain\Monkey, no real WordPress boot (minimal `WP_Post` / `WP_Term` / `WP_Query` stubs in `tests/bootstrap.php`). Exception: `tests/Integration/` boots real WordPress, `tests/Wpml/` also boots real WPML (see Testing notes)
 - `.github/workflows/` — CI (`tests.yml`) + release automation (`release-stamp.yml`, `release.yml`)
 - `.gitattributes` controls dist scope — `composer require` only ships `src/`, `composer.json`, `LICENSE`, `README.md`. Everything else (`tests/`, `.github/`, `CHANGELOG.md`, `CLAUDE.md`, `.ddev/`, lint configs) is `export-ignore`.
 
@@ -301,6 +301,20 @@ If you ever need to back-fill a missing GitHub Release for an older tag manually
   `TIMBERKIT_TEST_DB_{HOST,NAME,USER,PASSWORD}`; the installer drops every
   `wptests_` table, so use a database you can lose. `@expectedDeprecated`
   annotations do not work (PHPUnit 12); call `setExpectedDeprecated()`.
+- **WPML tier** (`tests/Wpml/`, `phpunit.wpml.xml`, `composer test:wpml`): real
+  WPML 5 and 6 in two pinned profiles. Local only, because the plugins are
+  commercial: run it by hand when you change code that calls WPML. Setup in
+  README § WPML suite. **A new WPML hook in `src/` gets a case in
+  `tests/Support/Wpml/WpmlContract.php` or a test in `tests/Wpml/`.** Give a
+  test of a guard or a repair a control run without it. Without one, a request
+  that broke early looks like a working guard.
+- **WPML in unit tests:** use `Tests\Support\Wpml\FakeWpml`, not a hand-written
+  answer. `WpmlContract` runs against the fake and against real WPML. Real WPML
+  decides: change the fake, never the assertion. Mock a hook by hand only for an
+  answer that WPML gives in a broken state, or to assert the exact arguments.
+- **Known defect:** when real WPML shows a kit defect, keep the assertion and
+  wrap it in `KnownKitDefect::knownKitDefect()`. The test reports as incomplete
+  and fails once the defect is fixed.
 - **CI AVIF encoder:** the Unit job's ImageMagick cannot write AVIF, so
   `EncoderQualityTest` skips its AVIF cases there. The `AVIF encoder` job
   installs libheif with an AV1 encoder and sets `TIMBERKIT_REQUIRE_AVIF_ENCODER`,

@@ -110,6 +110,7 @@ final class CuratedUrlsTest extends TestCase {
 
 	public function test_a_language_domain_is_not_foreign(): void {
 		Functions\when( 'url_to_postid' )->justReturn( 0 );
+		// Local mock: a domain per language. The shared fake negotiates by directory.
 		Functions\when( 'apply_filters' )->alias(
 			static function ( string $hook, $value = null, ...$rest ) {
 				if ( 'wpml_active_languages' === $hook ) {

@@ -8,6 +8,7 @@ use Brain\Monkey\Functions;
 use Parisek\Twig\TypographyExtension;
 use ReflectionMethod;
 use ReflectionProperty;
+use Tests\Support\Wpml\FakeWpml;
 use Tests\Unit\StarterBaseTestCase;
 use Twig\Environment;
 use Twig\Loader\ArrayLoader;
@@ -47,12 +48,7 @@ class TypographyLocaleResolverTest extends StarterBaseTestCase {
 	}
 
 	public function test_resolver_reflects_wpml_current_language(): void {
-		Functions\when( 'apply_filters' )->alias( static function ( string $tag, $default ) {
-			if ( $tag === 'wpml_current_language' ) {
-				return 'cs';
-			}
-			return $default;
-		} );
+		FakeWpml::install( 'cs' );
 		Functions\when( 'get_locale' )->justReturn( 'en_US' );
 		$base = $this->createStarterBase();
 
@@ -86,20 +82,14 @@ class TypographyLocaleResolverTest extends StarterBaseTestCase {
 	 * call" contract so a language switch mid-render is honoured.
 	 */
 	public function test_resolver_is_not_memoized_across_calls(): void {
-		$current_language = 'cs';
-		Functions\when( 'apply_filters' )->alias( static function ( string $tag, $default ) use ( &$current_language ) {
-			if ( $tag === 'wpml_current_language' ) {
-				return $current_language;
-			}
-			return $default;
-		} );
+		$wpml = FakeWpml::install( 'cs', array( 'cs', 'de' ) );
 		Functions\when( 'get_locale' )->justReturn( 'en_US' );
 		$base     = $this->createStarterBase();
 		$resolver = $this->resolver( $base );
 
 		$this->assertSame( 'cs', $resolver() );
 
-		$current_language = 'de';
+		$wpml->switchTo( 'de' );
 		$this->assertSame( 'de', $resolver() );
 	}
 
@@ -132,12 +122,7 @@ class TypographyLocaleResolverTest extends StarterBaseTestCase {
 	 */
 	public function test_timber_twig_registers_typography_extension_with_the_resolver(): void {
 		Functions\when( 'get_template_directory' )->justReturn( '/theme' );
-		Functions\when( 'apply_filters' )->alias( static function ( string $tag, $default ) {
-			if ( $tag === 'wpml_current_language' ) {
-				return 'sk';
-			}
-			return $default;
-		} );
+		FakeWpml::install( 'cs', array( 'cs', 'sk' ) )->switchTo( 'sk' );
 		Functions\when( 'get_locale' )->justReturn( 'en_US' );
 		Functions\when( 'add_filter' )->justReturn( true );
 		$base = $this->createStarterBase();

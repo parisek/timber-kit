@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\WpmlBlockOverride;
 
+use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use Parisek\TimberKit\WpmlBlockOverride;
+use Tests\Support\Wpml\FakeWpml;
 use Tests\Unit\WpmlBlockOverrideTestCase;
 
 /**
@@ -18,9 +20,7 @@ use Tests\Unit\WpmlBlockOverrideTestCase;
  *
  * WordPress is mocked via Brain Monkey: post_content is stored as JSON and
  * parse_blocks() is aliased to json_decode(), so no Gutenberg/WPML runtime is
- * needed. wpml_object_id distinguishes the source-pairing call (return_original
- * = false → maps the translation id to the source post) from the per-value remap
- * call (return_original = true → passthrough, so source values assert exactly).
+ * needed. FakeWpml pairs the translation with its source post.
  *
  * ── Reproducing this against a LIVE WPML + ACF Pro site (wp eval-file) ──────
  * The same scenarios run end to end on a real site; the non-obvious bits:
@@ -69,22 +69,11 @@ class FilterScenariosTest extends WpmlBlockOverrideTestCase {
 			static fn( $id ) => isset( $self->content[ $id ] ) ? (object) [ 'ID' => $id, 'post_content' => $self->content[ $id ] ] : null
 		);
 
-		Functions\when( 'apply_filters' )->alias(
-			static function ( string $tag, mixed $value = null, mixed ...$args ) {
-				if ( $tag === 'wpml_current_language' ) return 'en';
-				if ( $tag === 'wpml_default_language' ) return 'cs';
-				if ( $tag === 'wpml_object_id' ) {
-					// args: [ element_type, return_original, lang ]
-					$return_original = $args[1] ?? null;
-					if ( $return_original === false ) {
-						// Source-language pairing: map the translation post to its source.
-						return $value === self::TRANS ? self::SRC : $value;
-					}
-					return $value; // per-value remap → passthrough so asserts are exact
-				}
-				return $value; // package filters (should_override, copy_fields) → default
-			}
-		);
+		// The values in the blocks have no translation, so the per-value remap
+		// returns them unchanged and the asserts are exact.
+		$wpml = FakeWpml::install( 'cs', [ 'cs', 'en' ] );
+		$wpml->link( 'post_post', [ 'cs' => self::SRC, 'en' => self::TRANS ] );
+		$wpml->switchTo( 'en' );
 	}
 
 	// ── helpers ──────────────────────────────────────────────────────────
@@ -241,18 +230,8 @@ class FilterScenariosTest extends WpmlBlockOverrideTestCase {
 	public function test_wordpress_editor_page_keeps_its_own_copy_values(): void {
 		require_once __DIR__ . '/Stubs/WpmlTmPostEditTmEditorModeStub.php';
 		\WPML_TM_Post_Edit_TM_Editor_Mode::$calls = [];
-		Functions\when( 'apply_filters' )->alias(
-			static function ( string $tag, mixed $value = null, mixed ...$args ) {
-				if ( $tag === 'wpml_current_language' ) return 'en';
-				if ( $tag === 'wpml_default_language' ) return 'cs';
-				if ( $tag === 'wpml_object_id' ) {
-					return ( $args[1] ?? null ) === false && $value === self::TRANS ? self::SRC : $value;
-				}
-				if ( $tag === 'timber_kit/wpml_block_override/should_override' ) {
-					return WpmlBlockOverride::skipWordPressEditorPages( $value, $args[0] );
-				}
-				return $value;
-			}
+		Filters\expectApplied( 'timber_kit/wpml_block_override/should_override' )->andReturnUsing(
+			static fn( bool $override, array $context ): bool => WpmlBlockOverride::skipWordPressEditorPages( $override, $context )
 		);
 		self::topLevelCopy();
 		$src   = [ self::block( 'acf/hero', [ 'img' => 901 ] ), self::block( 'acf/hero', [ 'img' => 902 ] ) ];

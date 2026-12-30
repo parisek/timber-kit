@@ -8,6 +8,7 @@ use Brain\Monkey;
 use Brain\Monkey\Functions;
 use PHPUnit\Framework\TestCase;
 use Parisek\TimberKit\Helpers;
+use Tests\Support\Wpml\FakeWpml;
 
 /**
  * Switching WPML's language around one call, and putting it back.
@@ -25,13 +26,13 @@ final class WithLanguageTest extends TestCase {
 		Monkey\setUp();
 		$this->switches = array();
 
-		Functions\when( 'apply_filters' )->alias(
-			static fn( string $hook, $value = null, ...$rest ) => 'wpml_current_language' === $hook ? 'en' : $value
-		);
+		$wpml = FakeWpml::install( 'en', array( 'en', 'it' ) );
+		// Local do_action: the tests assert every switch, in order.
 		Functions\when( 'do_action' )->alias(
-			function ( string $hook, ...$args ): void {
+			function ( string $hook, ...$args ) use ( $wpml ): void {
 				if ( 'wpml_switch_language' === $hook ) {
 					$this->switches[] = (string) ( $args[0] ?? '' );
+					$wpml->switchTo( (string) ( $args[0] ?? '' ) );
 				}
 			}
 		);

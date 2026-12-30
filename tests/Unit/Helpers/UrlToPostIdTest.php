@@ -8,6 +8,7 @@ use Brain\Monkey;
 use Brain\Monkey\Functions;
 use PHPUnit\Framework\TestCase;
 use Parisek\TimberKit\Helpers;
+use Tests\Support\Wpml\FakeWpml;
 
 /**
  * The second lookup is the whole point of this helper.
@@ -28,14 +29,7 @@ final class UrlToPostIdTest extends TestCase {
 		// extract_slug_from_url() asks whether WPML is active before it strips
 		// a prefix; without this the fallback path cannot even be reached.
 		Functions\when( 'is_plugin_active' )->justReturn( true );
-		Functions\when( 'apply_filters' )->alias(
-			static function ( string $hook, $value = null, ...$rest ) {
-				if ( 'wpml_active_languages' === $hook ) {
-					return array( 'en' => array(), 'cs' => array() );
-				}
-				return $value;
-			}
-		);
+		FakeWpml::install( 'en', array( 'en', 'cs' ) );
 	}
 
 	protected function tearDown(): void {
@@ -86,6 +80,7 @@ final class UrlToPostIdTest extends TestCase {
 		// page correctly and the translation then replaced it.
 		Functions\when( 'url_to_postid' )->justReturn( 5 );
 
+		// Local mock: the test asserts the language argument of the call.
 		$asked = null;
 		Functions\when( 'apply_filters' )->alias(
 			static function ( string $hook, $value = null, ...$rest ) use ( &$asked ) {
@@ -110,6 +105,7 @@ final class UrlToPostIdTest extends TestCase {
 	public function test_an_unprefixed_url_targets_the_default_language(): void {
 		Functions\when( 'url_to_postid' )->justReturn( 5 );
 
+		// Local mock: the test asserts the language argument of the call.
 		$asked = null;
 		Functions\when( 'apply_filters' )->alias(
 			static function ( string $hook, $value = null, ...$rest ) use ( &$asked ) {
@@ -134,6 +130,7 @@ final class UrlToPostIdTest extends TestCase {
 
 	public function test_the_id_is_translated_for_the_rendered_language(): void {
 		Functions\when( 'url_to_postid' )->justReturn( 5 );
+		// Local mock: WPML translates ids and lists no languages only before it has booted.
 		Functions\when( 'apply_filters' )->alias(
 			static function ( string $hook, $value = null, ...$rest ) {
 				return 'wpml_object_id' === $hook ? 55 : $value;

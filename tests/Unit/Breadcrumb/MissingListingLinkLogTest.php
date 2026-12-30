@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Breadcrumb;
 
-use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use Parisek\TimberKit\Breadcrumb;
+use Tests\Support\Wpml\FakeWpml;
 
 /**
  * A `list_page_map` entry whose `links` option has no url/title in the current
@@ -80,7 +80,7 @@ final class MissingListingLinkLogTest extends BreadcrumbTestCase {
 		$this->capture_error_log();
 		$this->arrange_singular_post();
 		Functions\when( 'get_field' )->justReturn( null );
-		Filters\expectApplied( 'wpml_current_language' )->andReturn( 'en' );
+		FakeWpml::install()->switchTo( 'en' );
 
 		$bc     = $this->breadcrumb( [ 'list_page_map' => [ 'post' => 'article_list' ] ], true );
 		$result = $this->invoke_protected( $bc, 'build_for_singular' );
@@ -123,7 +123,7 @@ final class MissingListingLinkLogTest extends BreadcrumbTestCase {
 			'article_list' => [ 'url' => 'https://example.test/blog/', 'title' => 'Blog' ],
 		] );
 		Functions\when( 'url_to_postid' )->justReturn( 42 );
-		Filters\expectApplied( 'wpml_object_id' )->andReturn( 42 );
+		FakeWpml::install()->link( 'post_post', [ 'cs' => 42 ] );
 		Functions\when( 'get_permalink' )->justReturn( 'https://example.test/blog/' );
 
 		$bc     = $this->breadcrumb( [ 'list_page_map' => [ 'post' => 'article_list' ] ], true );

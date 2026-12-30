@@ -152,3 +152,15 @@ Risks that stay true:
   page slug, bypasses the guard. Re-measure after a WPML upgrade.
 
 Guards: `MenuSyncReadOnlyTest` and `RegisterAdminAndEditorHooksTest`.
+
+## Note, 2026-12-23: WPML 5.4 and 6.0
+
+Measured by `tests/Wpml/MenuSyncReadOnlyTest.php` on WPML 5.4.2 and 6.0.1
+([ADR 0012](0012-wpml-test-tier.md)).
+
+- The old address still writes when it loads, in both versions. WPML now sends it
+  to WPML → Translations, tab Menus, but only on `admin_init`, after the writes.
+  The guard discards them.
+- The new tab (`page=tm/menu/main.php&tab=menus`) writes while it renders in
+  5.4.2 and does not in 6.0.1. **The guard does not cover this tab.** The test
+  marks it as a known defect.

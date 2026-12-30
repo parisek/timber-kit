@@ -8,6 +8,7 @@ use Brain\Monkey;
 use Brain\Monkey\Functions;
 use PHPUnit\Framework\TestCase;
 use Parisek\TimberKit\Helpers;
+use Tests\Support\Wpml\FakeWpml;
 
 /**
  * The language a URL names, read from the URL rather than from the request.
@@ -30,6 +31,8 @@ final class LanguageFromUrlTest extends TestCase {
 	}
 
 	/**
+	 * Local mock for a domain per language. The shared fake negotiates by directory.
+	 *
 	 * @param array<string, array<string, string>> $languages
 	 */
 	private function wpml( array $languages, string $default = 'en' ): void {
@@ -44,24 +47,17 @@ final class LanguageFromUrlTest extends TestCase {
 		);
 	}
 
-	/** @var array<string, array<string, string>> Directory negotiation, minimal shape. */
-	private const DIRECTORY = array( 'en' => array(), 'cs' => array(), 'it' => array() );
-
 	/**
-	 * Directory negotiation as WPML actually reports it: every language carries
-	 * a `url`, and they all share one host. The earlier fixture omitted `url`
-	 * entirely, which is why it could not catch the defect below.
-	 *
-	 * @var array<string, array<string, string>>
+	 * Directory negotiation: every language carries a `url`, and they all share
+	 * one host. `cs` comes first and is not the default, which is what the
+	 * shared-host test below needs.
 	 */
-	private const DIRECTORY_REAL = array(
-		'cs' => array( 'url' => 'https://example.test/cs/' ),
-		'en' => array( 'url' => 'https://example.test/' ),
-		'it' => array( 'url' => 'https://example.test/it/' ),
-	);
+	private function directories(): void {
+		FakeWpml::install( 'en', array( 'cs', 'en', 'it' ) );
+	}
 
 	public function test_reads_the_path_prefix(): void {
-		$this->wpml( self::DIRECTORY );
+		$this->directories();
 
 		$this->assertSame( 'it', Helpers::languageFromUrl( 'https://example.test/it/glossario-di-termini/' ) );
 		$this->assertSame( 'cs', Helpers::languageFromUrl( 'https://example.test/cs/cenik/' ) );
@@ -69,7 +65,7 @@ final class LanguageFromUrlTest extends TestCase {
 
 	public function test_a_bare_language_prefix_still_reads(): void {
 		// `/it` and `/it/` are the Italian home page, not an unprefixed URL.
-		$this->wpml( self::DIRECTORY );
+		$this->directories();
 
 		$this->assertSame( 'it', Helpers::languageFromUrl( 'https://example.test/it/' ) );
 		$this->assertSame( 'it', Helpers::languageFromUrl( 'https://example.test/it' ) );
@@ -78,20 +74,20 @@ final class LanguageFromUrlTest extends TestCase {
 	public function test_an_unprefixed_url_is_the_default_language(): void {
 		// Under directory negotiation that is what no prefix means — not
 		// "unknown", which would leave the caller to guess.
-		$this->wpml( self::DIRECTORY );
+		$this->directories();
 
 		$this->assertSame( 'en', Helpers::languageFromUrl( 'https://example.test/pricing/' ) );
 	}
 
 	public function test_a_path_that_merely_starts_with_a_code_is_not_a_prefix(): void {
 		// `/italy-guide/` begins with "it" and is not Italian.
-		$this->wpml( self::DIRECTORY );
+		$this->directories();
 
 		$this->assertSame( 'en', Helpers::languageFromUrl( 'https://example.test/italy-guide/' ) );
 	}
 
 	public function test_a_relative_path_reads_the_same_as_an_absolute_one(): void {
-		$this->wpml( self::DIRECTORY );
+		$this->directories();
 
 		$this->assertSame( 'cs', Helpers::languageFromUrl( '/cs/cenik/' ) );
 	}
@@ -102,7 +98,7 @@ final class LanguageFromUrlTest extends TestCase {
 		// match succeeds for whichever language comes first in the array --
 		// here `cs` -- and every URL resolves to it. Measured on a live
 		// five-language site: an Italian URL came back Czech.
-		$this->wpml( self::DIRECTORY_REAL );
+		$this->directories();
 
 		$this->assertSame( 'it', Helpers::languageFromUrl( 'https://example.test/it/glossario/' ) );
 		$this->assertSame( 'cs', Helpers::languageFromUrl( 'https://example.test/cs/cenik/' ) );
@@ -136,7 +132,8 @@ final class LanguageFromUrlTest extends TestCase {
 
 	public function test_no_wpml_answers_empty(): void {
 		// Empty means "no opinion", and every caller treats it as "change
-		// nothing" rather than as a language.
+		// nothing" rather than as a language. Local mock: null is the answer
+		// before WPML has booted.
 		Functions\when( 'apply_filters' )->alias(
 			static fn( string $hook, $value = null, ...$rest ) => 'wpml_active_languages' === $hook ? null : $value
 		);

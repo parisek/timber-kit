@@ -9,6 +9,7 @@ use Brain\Monkey\Functions;
 use Parisek\TimberKit\Breadcrumb;
 use Parisek\TimberKit\Helpers;
 use ReflectionClass;
+use Tests\Support\Wpml\FakeWpml;
 
 final class BreadcrumbTest extends BreadcrumbTestCase {
 
@@ -365,7 +366,7 @@ final class BreadcrumbTest extends BreadcrumbTestCase {
 			],
 		] );
 		Functions\expect( 'get_queried_object_id' )->once()->andReturn( 999 );
-		\Brain\Monkey\Filters\expectApplied( 'wpml_object_id' )->andReturn( 999 );
+		FakeWpml::install()->link( 'post_page', [ 'cs' => 999 ] );
 
 		$bc = new Breadcrumb();
 		$result = $this->invoke_protected( $bc, 'by_menu_trail' );
@@ -408,7 +409,7 @@ final class BreadcrumbTest extends BreadcrumbTestCase {
 		} );
 		Functions\when( 'url_to_postid' )->justReturn( 42 );
 		Functions\when( 'get_permalink' )->justReturn( 'https://example.test/blog/' );
-		\Brain\Monkey\Filters\expectApplied( 'wpml_object_id' )->andReturn( 42 );
+		FakeWpml::install()->link( 'post_page', [ 'cs' => 42 ] );
 
 		$bc = new Breadcrumb([ 'options_post_id' => 'mytheme_settings' ]);
 		$result = $this->invoke_protected( $bc, 'get_global_links' );
@@ -437,8 +438,8 @@ final class BreadcrumbTest extends BreadcrumbTestCase {
 				'title' => 'Blog',
 			],
 		] );
-		Functions\expect( 'url_to_postid' )->with( 'https://example.test/blog' )->andReturn( 42 );
-		\Brain\Monkey\Filters\expectApplied( 'wpml_object_id' )->with( 42, 'page' )->andReturn( 42 );
+		Functions\expect( 'url_to_postid' )->with( 'https://example.test/blog' )->andReturn( 43 );
+		FakeWpml::install()->link( 'post_page', [ 'cs' => 42, 'en' => 43 ] );
 		Functions\expect( 'get_permalink' )->with( 42 )->andReturn( 'https://example.test/blog' );
 
 		$bc = new Breadcrumb();
@@ -471,8 +472,8 @@ final class BreadcrumbTest extends BreadcrumbTestCase {
 			(object) [ 'ID' => 3, 'object_id' => '30', 'menu_item_parent' => '2',
 				'url' => 'https://example.test/services/web', 'title' => 'Web Design' ],
 		] );
-		Functions\expect( 'get_queried_object_id' )->andReturn( 30 );
-		\Brain\Monkey\Filters\expectApplied( 'wpml_object_id' )->andReturn( 30 );
+		Functions\expect( 'get_queried_object_id' )->andReturn( 301 );
+		FakeWpml::install()->link( 'post_page', [ 'cs' => 30, 'en' => 301 ] );
 
 		$bc = new Breadcrumb();
 		$result = $this->invoke_protected( $bc, 'build_for_singular' );
@@ -492,7 +493,7 @@ final class BreadcrumbTest extends BreadcrumbTestCase {
 		Functions\expect( 'get_nav_menu_locations' )->once()->andReturn( [] );
 		Functions\expect( 'wp_get_nav_menu_items' )->once()->andReturn( [] );
 		Functions\expect( 'get_queried_object_id' )->andReturn( 30 );
-		\Brain\Monkey\Filters\expectApplied( 'wpml_object_id' )->andReturn( 30 );
+		FakeWpml::install()->link( 'post_page', [ 'cs' => 30 ] );
 
 		Functions\expect( 'get_post' )->once()->andReturn( $post );
 		Functions\expect( 'get_post_ancestors' )->once()->with( $post )->andReturn( [ 20, 10 ] );
@@ -530,7 +531,7 @@ final class BreadcrumbTest extends BreadcrumbTestCase {
 			'article_list' => [ 'url' => 'https://example.test/blog/', 'title' => 'Blog' ],
 		] );
 		Functions\expect( 'url_to_postid' )->with( 'https://example.test/blog/' )->andReturn( 42 );
-		\Brain\Monkey\Filters\expectApplied( 'wpml_object_id' )->with( 42, 'page' )->andReturn( 42 );
+		FakeWpml::install()->link( 'post_page', [ 'cs' => 42 ] );
 		Functions\when( 'get_permalink' )->justReturn( 'https://example.test/blog/' );
 
 		$bc = new Breadcrumb([
@@ -555,7 +556,7 @@ final class BreadcrumbTest extends BreadcrumbTestCase {
 		Functions\expect( 'get_nav_menu_locations' )->once()->andReturn( [] );
 		Functions\expect( 'wp_get_nav_menu_items' )->once()->andReturn( [] );
 		Functions\expect( 'get_queried_object_id' )->andReturn( 70 );
-		\Brain\Monkey\Filters\expectApplied( 'wpml_object_id' )->andReturn( 70 );
+		FakeWpml::install()->link( 'post_project', [ 'cs' => 70 ] );
 
 		// Fallback to ancestors
 		Functions\when( 'get_post' )->justReturn( $post );
@@ -672,8 +673,8 @@ final class BreadcrumbTest extends BreadcrumbTestCase {
 
 		Functions\expect( 'get_nav_menu_locations' )->once()->andReturn( [] );
 		Functions\expect( 'wp_get_nav_menu_items' )->once()->andReturn( $menu_items );
-		Functions\expect( 'get_queried_object_id' )->once()->andReturn( 30 );
-		\Brain\Monkey\Filters\expectApplied( 'wpml_object_id' )->andReturn( 30 );
+		Functions\expect( 'get_queried_object_id' )->once()->andReturn( 301 );
+		FakeWpml::install()->link( 'post_page', [ 'cs' => 30, 'en' => 301 ] );
 		Functions\expect( 'get_permalink' )->andReturn( 'https://example.test/services/web' );
 
 		$bc = new Breadcrumb();
@@ -695,8 +696,8 @@ final class BreadcrumbTest extends BreadcrumbTestCase {
 			(object) [ 'ID' => 1, 'object_id' => '10', 'menu_item_parent' => '0',
 				'url' => 'https://example.test/about/', 'title' => 'About' ],
 		] );
-		Functions\expect( 'get_queried_object_id' )->andReturn( 10 );
-		\Brain\Monkey\Filters\expectApplied( 'wpml_object_id' )->andReturn( 10 );
+		Functions\expect( 'get_queried_object_id' )->andReturn( 101 );
+		FakeWpml::install()->link( 'post_page', [ 'cs' => 10, 'en' => 101 ] );
 		Functions\when( 'get_permalink' )->justReturn( 'https://elsewhere/' );
 
 		\Brain\Monkey\Filters\expectApplied( 'timber_kit_breadcrumb_menu_trail' )
