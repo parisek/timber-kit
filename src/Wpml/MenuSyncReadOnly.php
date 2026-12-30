@@ -26,15 +26,17 @@ namespace Parisek\TimberKit\Wpml;
  * no tab and the user or the licence has no Dashboard, so the address does not
  * tell. WPML itself does: for that tab it puts the old address into
  * `$_GET['page']` on `admin_enqueue_scripts`, before it renders. The guard
- * reads it there. WPML 6 writes nothing on the tab and does not announce it, so
- * the guard stays off.
+ * reads it there. WPML 6 writes nothing on the tab. It announces the tab only on
+ * a site without menus, menu support and navigation posts, so the guard stays off
+ * on every other site.
  *
  * The guard fails closed. It blocks the screen with `wp_die()` (HTTP 403) when
  * it cannot prove the protection: the `information_schema` query fails, a
  * mandatory table is missing, a table is not InnoDB, autocommit stays on, or
  * the guard registers after `init` priority 1 has started. A notice would come
  * too late, because WPML writes on priority 20 of the same request. 403 says
- * that the kit refuses the request on purpose; it is not a server fault.
+ * that the kit refuses the request on purpose; it is not a server fault. On the
+ * Menus tab the page has started to print by then, so the status can stay 200.
  *
  * Scope of the protection: writes through the global `$wpdb` connection to
  * InnoDB tables during the WordPress request phase. Not covered: other
@@ -103,6 +105,8 @@ final class MenuSyncReadOnly {
 		$folder      = \defined( 'ICL_PLUGIN_FOLDER' ) ? (string) \constant( 'ICL_PLUGIN_FOLDER' ) : self::DEFAULT_PLUGIN_FOLDER;
 
 		if ( $wpml_active && is_admin() && self::TRANSLATIONS_PAGE === $page ) {
+			// With `noheader`, WordPress renders the page without admin-header.php and so without the hook below.
+			unset( $_GET['noheader'] );
 			// After WPML's own callback at priority 0, which announces the tab.
 			add_action( 'admin_enqueue_scripts', array( new self( $wpdb ), 'beginOnMenusTab' ), 1 );
 			return;
@@ -260,9 +264,12 @@ final class MenuSyncReadOnly {
 		return null;
 	}
 
+	/**
+	 * The page as wp-admin/admin.php reads it, so `/tm/menu/main.php/` is the page it opens.
+	 */
 	private static function requestedPage(): string {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only routing check.
-		return isset( $_GET['page'] ) && \is_string( $_GET['page'] ) ? sanitize_text_field( wp_unslash( $_GET['page'] ) ) : '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only compared; a cleaned value would differ from the page WordPress opens.
+		return isset( $_GET['page'] ) && \is_string( $_GET['page'] ) ? plugin_basename( wp_unslash( $_GET['page'] ) ) : '';
 	}
 
 	/**

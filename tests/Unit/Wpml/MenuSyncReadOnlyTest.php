@@ -47,7 +47,7 @@ class MenuSyncReadOnlyTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
-		unset( $GLOBALS['wpdb'], $GLOBALS['wp_filter'], $_GET['page'] );
+		unset( $GLOBALS['wpdb'], $GLOBALS['wp_filter'], $_GET['page'], $_GET['noheader'] );
 		Monkey\tearDown();
 		parent::tearDown();
 	}
@@ -142,7 +142,7 @@ class MenuSyncReadOnlyTest extends TestCase {
 		$_GET['page'] = self::PAGE;
 		Functions\when( 'is_admin' )->justReturn( true );
 		Functions\when( 'wp_unslash' )->returnArg();
-		Functions\when( 'sanitize_text_field' )->returnArg();
+		Functions\when( 'plugin_basename' )->alias( static fn( string $page ): string => trim( $page, '/' ) );
 	}
 
 	public function test_register_hooks_nothing_without_wpml(): void {
@@ -189,9 +189,10 @@ class MenuSyncReadOnlyTest extends TestCase {
 	public function test_register_waits_for_the_tab_on_the_translations_page(): void {
 		define( 'ICL_SITEPRESS_VERSION', '5.4.2' );
 		$this->stubRequest();
-		$_GET['page']    = 'tm/menu/main.php';
-		$GLOBALS['wpdb'] = $this->stubWpdb();
-		$hooks           = [];
+		$_GET['page']     = '/tm/menu/main.php/';
+		$_GET['noheader'] = '1';
+		$GLOBALS['wpdb']  = $this->stubWpdb();
+		$hooks            = [];
 		Functions\when( 'add_action' )->alias( function ( $hook, $callback, $priority = 10 ) use ( &$hooks ) {
 			$hooks[] = [ $hook, $callback[1], $priority ];
 		} );
@@ -200,6 +201,8 @@ class MenuSyncReadOnlyTest extends TestCase {
 
 		// WPML puts the old address into `page` on priority 0 of the same hook.
 		$this->assertSame( [ [ 'admin_enqueue_scripts', 'beginOnMenusTab', 1 ] ], $hooks );
+		// With it, WordPress leaves out the admin header, and the hook with it.
+		$this->assertArrayNotHasKey( 'noheader', $_GET );
 	}
 
 	/**

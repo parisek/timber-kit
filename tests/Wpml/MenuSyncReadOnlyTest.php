@@ -144,8 +144,54 @@ class MenuSyncReadOnlyTest extends TestCase {
 		self::assertSame( $before, $this->snapshot() );
 	}
 
-	public function test_guard_leaves_the_dashboard_tab_alone(): void {
-		$result = $this->request( self::NO_TAB, true, true );
+	/**
+	 * Addresses that WordPress routes to the Menus tab like the plain one.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function otherAddressProvider(): array {
+		return array(
+			'no admin header' => array( self::MENUS_TAB . '&noheader=1' ),
+			'leading slash'   => array( 'page=/tm/menu/main.php&tab=menus' ),
+			'trailing slash'  => array( 'page=tm/menu/main.php/&tab=menus' ),
+		);
+	}
+
+	#[DataProvider( 'otherAddressProvider' )]
+	public function test_control_only_wpml5_writes_on_the_other_addresses( string $query ): void {
+		$result = $this->request( $query, false, true );
+
+		self::assertGreaterThan( 0, $result['html_bytes'], 'the page did not render' );
+		self::assertSame( $this->isWpml6(), $this->brokenItemIsInTheMenu() );
+	}
+
+	#[DataProvider( 'otherAddressProvider' )]
+	public function test_guard_covers_the_other_addresses( string $query ): void {
+		$before = $this->snapshot();
+
+		$result = $this->request( $query, true, true );
+
+		$this->assertTabIsGuarded( $result );
+		self::assertSame( $before, $this->snapshot() );
+	}
+
+	/**
+	 * @return array<string, array{string}>
+	 */
+	public static function otherTabProvider(): array {
+		return array(
+			'Dashboard'                   => array( self::NO_TAB ),
+			'Dashboard, no admin header'  => array( self::NO_TAB . '&noheader=1' ),
+			'Dashboard, slash'            => array( 'page=/tm/menu/main.php' ),
+			'Strings'                     => array( self::NO_TAB . '&tab=strings' ),
+			'Taxonomy'                    => array( self::NO_TAB . '&tab=taxonomy' ),
+			'Taxonomy, no admin header'   => array( self::NO_TAB . '&tab=taxonomy&noheader=1' ),
+		);
+	}
+
+	#[DataProvider( 'otherTabProvider' )]
+	public function test_guard_leaves_the_other_tabs_alone( string $query ): void {
+		$result = $this->request( $query, true, true );
 
 		self::assertNull( $result['died'] );
 		self::assertGreaterThan( 0, $result['html_bytes'], 'the page did not render' );

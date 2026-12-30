@@ -177,6 +177,12 @@ Decision:
   on priority 0 when the active tab is Menus. WPML 6.0 does not when the site has
   menus, so there the guard stays off and does not flush the cache.
 - The guard reads the tree before the `ROLLBACK` and saves it afterwards.
+- The guard reads `page` with `plugin_basename()`, as `wp-admin/admin.php` does.
+  WordPress opens the page also for `/tm/menu/main.php/`.
+- On `page=tm/menu/main.php` the guard drops `noheader` from `$_GET`. With it,
+  WordPress renders the page without `admin-header.php`, so
+  `admin_enqueue_scripts` never runs. WPML 5.4.2 and 6.0.1 do not use the
+  parameter.
 
 Rejected alternatives:
 

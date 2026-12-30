@@ -99,7 +99,9 @@ $hook_suffix = (string) get_plugin_page_hook( $plugin_page, $pagenow );
 set_current_screen();
 do_action( "load-$hook_suffix" );
 ob_start();
-do_action( 'admin_enqueue_scripts', $hook_suffix ); // From wp-admin/admin-header.php.
+if ( ! isset( $_GET['noheader'] ) ) {
+	do_action( 'admin_enqueue_scripts', $hook_suffix ); // From wp-admin/admin-header.php, which `noheader` leaves out.
+}
 $timberkit_head = ob_get_length();
 do_action( $hook_suffix );
 $timberkit_result['html_bytes']        = strlen( (string) ob_get_clean() ) - (int) $timberkit_head;
