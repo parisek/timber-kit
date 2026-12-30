@@ -10,21 +10,28 @@ namespace Tests\Wpml;
  */
 class ThemeDomainTest extends WpmlTestCase {
 
-	private const DOMAIN = 'timber-kit-test';
+	private string $domain = '';
 
 	/** @var list<string> */
 	private array $files = array();
 
+	public function set_up(): void {
+		parent::set_up();
+		// The bootstrap names it per profile, see there.
+		$this->domain = (string) wp_get_theme()->get( 'TextDomain' );
+		self::assertStringStartsWith( 'timber-kit-test-', $this->domain );
+	}
+
 	public function tear_down(): void {
 		array_map( 'unlink', $this->files );
-		unload_textdomain( self::DOMAIN );
+		unload_textdomain( $this->domain );
 		parent::tear_down();
 	}
 
 	public function test_theme_domain_is_excluded(): void {
 		$this->bootKit( array( 'wpml_theme_domain_authoritative' => true ) );
 
-		self::assertContains( self::DOMAIN, ( new \WPML_ST_Settings() )->get_setting( 'wpml_st_auto_reg_excluded_contexts' ) );
+		self::assertContains( $this->domain, ( new \WPML_ST_Settings() )->get_setting( 'wpml_st_auto_reg_excluded_contexts' ) );
 	}
 
 	public function test_exclusion_is_not_stored(): void {
@@ -36,7 +43,7 @@ class ThemeDomainTest extends WpmlTestCase {
 
 		$stored = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", \WPML_ST_Settings::SETTINGS_KEY ) );
 		self::assertStringContainsString( 'timber_kit_probe', (string) $stored );
-		self::assertStringNotContainsString( self::DOMAIN, (string) $stored );
+		self::assertStringNotContainsString( $this->domain, (string) $stored );
 	}
 
 	public function test_control_the_compiled_wpml_mo_wins(): void {
@@ -64,14 +71,14 @@ class ThemeDomainTest extends WpmlTestCase {
 	}
 
 	private function translateGreeting(): string {
-		$this->mo( WP_LANG_DIR . '/wpml/' . self::DOMAIN . '-cs_CZ.mo', 'From WPML' );
+		$this->mo( WP_LANG_DIR . '/wpml/' . $this->domain . '-cs_CZ.mo', 'From WPML' );
 		$theme = WP_CONTENT_DIR . '/themes/default/languages/cs_CZ.mo';
 		$this->mo( $theme, 'From the theme' );
 
 		self::assertSame( 'cs_CZ', determine_locale() );
-		self::assertTrue( load_textdomain( self::DOMAIN, $theme, 'cs_CZ' ) );
+		self::assertTrue( load_textdomain( $this->domain, $theme, 'cs_CZ' ) );
 
-		return translate( 'Greeting', self::DOMAIN );
+		return translate( 'Greeting', $this->domain );
 	}
 
 	private function mo( string $path, string $translation ): void {

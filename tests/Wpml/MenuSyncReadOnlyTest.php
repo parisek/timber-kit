@@ -101,8 +101,11 @@ class MenuSyncReadOnlyTest extends TestCase {
 	 * WPML 6 draws the tab without them.
 	 */
 	public function test_control_only_wpml5_writes_when_the_menus_tab_renders(): void {
-		$this->request( self::MENUS_TAB, false, true );
+		$result = $this->request( self::MENUS_TAB, false, true );
 
+		self::assertNull( $result['redirect'] );
+		self::assertNull( $result['died'] );
+		self::assertGreaterThan( 0, $result['html_bytes'], 'the page did not render' );
 		self::assertSame( 'wpml6' === PluginCopy::fromEnvironment()->profile(), $this->brokenItemIsInTheMenu() );
 	}
 
@@ -142,7 +145,7 @@ class MenuSyncReadOnlyTest extends TestCase {
 	}
 
 	/**
-	 * Every row of the tables WPML's repairs write to.
+	 * Four tables WPML's menu repairs write to. Of `posts`, only id, status, parent and order.
 	 *
 	 * @return array<string, list<array<string, string|null>>>
 	 */

@@ -32,7 +32,7 @@ npm install && npm test   # JavaScript in assets/ (Node 22.22+, 24.15+ or 26+). 
 `composer test:integration` needs a real WordPress and a database you can lose.
 
 `composer test:wpml` runs real WPML 5 and 6. Run it when you change code that calls WPML. CI does not run it.
-It needs a licensed copy of the plugins and Docker. See `README.md`, section WPML suite.
+It needs a licensed copy of the plugins, and Docker or a database you can lose. See `README.md`, section WPML suite.
 
 ## Test first
 
