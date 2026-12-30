@@ -11,8 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - `Wpml\MenuSyncReadOnly` (`$wpml_menu_sync_read_only`) covers the Menus tab of WPML → Translations. WPML 5.4 moved WP
   Menus Sync there and repairs menus while the tab renders, so a page load changed menus again on sites with the guard
   on. The guard also covers the page without a `tab` parameter when WPML opens it on Menus, and an address with
-  `noheader` or extra slashes. WPML 6.0 writes nothing on that tab. There the guard stays off, except on a site without
-  menus, menu support and navigation posts.
+  `noheader` or extra slashes. WPML 6.0 writes nothing on that tab. There the guard stays off, except on a classic
+  theme without menus, menu support and navigation posts.
 - `Wpml\MenuSyncReadOnly` keeps the preview tree of WPML 5.4 and later. WPML stores it in a transient now, so the
   rollback deleted it, and the next Sync built it again without the guard.
 

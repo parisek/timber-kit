@@ -17,9 +17,11 @@ use Tests\Wpml\Support\PluginCopy;
  */
 class MenuSyncReadOnlyTest extends TestCase {
 
-	private const SYNC_SCREEN = 'page=sitepress-multilingual-cms/menu/menu-sync/menus-sync.php';
-	private const MENUS_TAB   = 'page=tm/menu/main.php&tab=menus';
-	private const NO_TAB      = 'page=tm/menu/main.php';
+	private const SYNC_SCREEN   = 'page=sitepress-multilingual-cms/menu/menu-sync/menus-sync.php';
+	// WPML strips the tag before it compares the page.
+	private const TAGGED_SCREEN = 'page=sitepress-multilingual-cms/menu/menu-%3Cb%3Esync/menus-sync.php';
+	private const MENUS_TAB     = 'page=tm/menu/main.php&tab=menus';
+	private const NO_TAB        = 'page=tm/menu/main.php';
 
 	private int $menu_id = 0;
 
@@ -84,6 +86,22 @@ class MenuSyncReadOnlyTest extends TestCase {
 		$result = $this->request( self::SYNC_SCREEN, true );
 
 		self::assertNull( $result['died'], 'the guard blocked the screen instead of protecting it' );
+		self::assertSame( '0', $result['autocommit'], 'the guard did not run' );
+		self::assertSame( '1', $result['autocommit_after'], 'the guard did not end its transaction' );
+		self::assertSame( $before, $this->snapshot() );
+	}
+
+	public function test_control_wpml_writes_on_an_address_with_a_tag(): void {
+		$this->request( self::TAGGED_SCREEN, false );
+
+		self::assertFalse( $this->brokenItemIsInTheMenu() );
+	}
+
+	public function test_guard_covers_an_address_with_a_tag(): void {
+		$before = $this->snapshot();
+
+		$result = $this->request( self::TAGGED_SCREEN, true );
+
 		self::assertSame( '0', $result['autocommit'], 'the guard did not run' );
 		self::assertSame( '1', $result['autocommit_after'], 'the guard did not end its transaction' );
 		self::assertSame( $before, $this->snapshot() );

@@ -142,6 +142,7 @@ class MenuSyncReadOnlyTest extends TestCase {
 		$_GET['page'] = self::PAGE;
 		Functions\when( 'is_admin' )->justReturn( true );
 		Functions\when( 'wp_unslash' )->returnArg();
+		Functions\when( 'sanitize_text_field' )->returnArg();
 		Functions\when( 'plugin_basename' )->alias( static fn( string $page ): string => trim( $page, '/' ) );
 	}
 

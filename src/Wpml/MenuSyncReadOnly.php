@@ -27,8 +27,8 @@ namespace Parisek\TimberKit\Wpml;
  * tell. WPML itself does: for that tab it puts the old address into
  * `$_GET['page']` on `admin_enqueue_scripts`, before it renders. The guard
  * reads it there. WPML 6 writes nothing on the tab. It announces the tab only on
- * a site without menus, menu support and navigation posts, so the guard stays off
- * on every other site.
+ * a classic theme without menus, menu support and navigation posts, so the guard
+ * stays off on every other site.
  *
  * The guard fails closed. It blocks the screen with `wp_die()` (HTTP 403) when
  * it cannot prove the protection: the `information_schema` query fails, a
@@ -104,7 +104,7 @@ final class MenuSyncReadOnly {
 		$page        = self::requestedPage();
 		$folder      = \defined( 'ICL_PLUGIN_FOLDER' ) ? (string) \constant( 'ICL_PLUGIN_FOLDER' ) : self::DEFAULT_PLUGIN_FOLDER;
 
-		if ( $wpml_active && is_admin() && self::TRANSLATIONS_PAGE === $page ) {
+		if ( $wpml_active && is_admin() && self::isTranslationsPage() ) {
 			// With `noheader`, WordPress renders the page without admin-header.php and so without the hook below.
 			unset( $_GET['noheader'] );
 			// After WPML's own callback at priority 0, which announces the tab.
@@ -265,11 +265,19 @@ final class MenuSyncReadOnly {
 	}
 
 	/**
-	 * The page as wp-admin/admin.php reads it, so `/tm/menu/main.php/` is the page it opens.
+	 * Reads the page as wp-admin/admin.php does, which opens this one also for `/tm/menu/main.php/`.
+	 */
+	private static function isTranslationsPage(): bool {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only compared; a cleaned value would differ from the page WordPress opens.
+		return isset( $_GET['page'] ) && \is_string( $_GET['page'] ) && self::TRANSLATIONS_PAGE === plugin_basename( wp_unslash( $_GET['page'] ) );
+	}
+
+	/**
+	 * The page as WPML reads it: without HTML tags.
 	 */
 	private static function requestedPage(): string {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only compared; a cleaned value would differ from the page WordPress opens.
-		return isset( $_GET['page'] ) && \is_string( $_GET['page'] ) ? plugin_basename( wp_unslash( $_GET['page'] ) ) : '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only routing check.
+		return isset( $_GET['page'] ) && \is_string( $_GET['page'] ) ? sanitize_text_field( wp_unslash( $_GET['page'] ) ) : '';
 	}
 
 	/**
