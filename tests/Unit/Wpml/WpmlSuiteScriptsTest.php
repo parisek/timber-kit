@@ -66,7 +66,8 @@ class WpmlSuiteScriptsTest extends TestCase {
 	public static function expectedDatabaseProvider(): array {
 		return array(
 			'the caller names a host'      => array( array( 'TIMBERKIT_TEST_DB_HOST' => '127.0.0.1:1' ) ),
-			'the caller requires database' => array( array( 'TIMBERKIT_TEST_DB_HOST' => '127.0.0.1:1', 'TIMBERKIT_REQUIRE_TEST_DB' => '1' ) ),
+			// No host, so only the flag can fail the run. The user keeps it failing while scripts/test-db.sh is up.
+			'the caller requires database' => array( array( 'TIMBERKIT_REQUIRE_TEST_DB' => '1', 'TIMBERKIT_TEST_DB_USER' => 'tk-nobody' ) ),
 		);
 	}
 
