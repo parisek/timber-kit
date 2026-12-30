@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.76.1] - 2026-12-30
+
 ### Fixed
 
 - `Wpml\MenuSyncReadOnly` (`$wpml_menu_sync_read_only`) covers the Menus tab of WPML → Translations. WPML 5.4 moved WP
